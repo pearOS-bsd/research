@@ -696,3 +696,85 @@ The Mac's sysdir paths come from `probes/sysdirs.m`:
 **pearOS (LaunchServices/lsd, `LSDSeedApplications`):**
 - Done: the same paths in the same order, and the same descent. A package with an extension, and a symbolic link, are not entered.
 - Not done: only applications are written, because our writer has no plug-in, extension or library records yet. Plug-ins and extensions are 561 records on the Mac and libraries are the 241 frameworks, so the Mac's 999 paths are mostly these. Also not done: the OSModule, MobileInstallation, placeholder, network and Spotlight steps.
+
+## 13. Plugin and ExtensionPoint records (decompiled from LaunchServices 26.7.2, checked against the Mac VM's store)
+
+### Plugin (212 bytes, `_LSRegisterPlugin` / `_LSPluginAdd`)
+
+- **0..148:** `LSBundleBaseData`, the same fields as the first 148 bytes of `Bundle` (5.6), with these differences:
+  - `execPath` (8) is the plain executable name.
+  - 104, 112, 116 are `bundleName`, `displayName` and `localizedDisplayName`; 108 is the localized short name.
+  - 146 is the base flags: 0x01 apple-internal, 0x10 secured-system-content, 0x20 redactable.
+- **The plug-in fields:**
+
+| offset | field |
+|---|---|
+| 148 | `u32` flags: 0 for the plug-ins of applications and ExtensionKit, 2 for those of frameworks |
+| 152 | S plug-in identifier (CFBundleIdentifier, case kept) |
+| 156 | S a second identifier (0 on the Mac) |
+| 160 | S extension point identifier (`NSExtension.NSExtensionPointIdentifier` or `EXAppExtensionAttributes.EXExtensionPointIdentifier`) |
+| 164 | S the name string of its ExtensionPoint record (`+0x28`) |
+| 168 | `version[32]` NSExtensionPointVersion |
+| 200 | S the UUID string |
+| 204 | the parent `Bundle` unit (0 for ExtensionKit and framework plug-ins) |
+| 208 | A type declarations |
+
+- **Bindings** (`_LSBindableActivate` kinds 0xb, 0xc, 0xd):
+  - `PluginBundleID` on 152 and 156;
+  - `PluginProtocol` on 160 and 164;
+  - `PluginUUID` on 200.
+- **The parent's link:** the parent's `Bundle.plugins` (520) array gets the unit.
+- **The UUID** (when the base flags have 0x20, redactable):
+  - It is `+[NSUUID _LS_UUIDWithData:(bookmark data + the slices' Mach-O UUID strings, sorted) digestType:1]`.
+  - Digest 1 is SHA-1: the first 16 bytes, with `byte6 = (b & 0x0f) | 0x50` and `byte8 = (b & 0x3f) | 0x80`. Digest 2 is MD5 (version 3) and digest 0 is SHA-256.
+  - It equals the stored UUID for all 552 redactable records of the Mac VM. The 9 others are random (`CFUUIDCreate`).
+  - Tool: `tools/launchservices/lsplugins.py`.
+- **Where they come from on the Mac:**
+
+| source | count |
+|---|---|
+| `/System/Library/ExtensionKit/Extensions` | 241 |
+| applications' `Contents/PlugIns` | 152 |
+| applications' `Contents/Extensions` | 9 |
+| frameworks' `PlugIns` | about 160 (flags 2) |
+
+### ExtensionPoint (76 bytes, `_LSRegisterExtensionPoint` / `_LSExtensionPointAdd`)
+
+| offset | field |
+|---|---|
+| 0 | `i32` registration time |
+| 4 | S identifier |
+| 8 | `version[32]` `NSExtension.NSExtensionAttributes.NSExtensionPointVersion` |
+| 40 | S `NSExtensionPointName` (else the identifier) |
+| 44 | `u32` platform: 1 native, 6 Mac Catalyst (`/System/iOSSupport`); also 2, 3, 4, 11 |
+| 48 | P the SDK dictionary |
+| 52 | B Alias of the declaring framework |
+| 56 | the parent `Bundle` |
+| 60 | `u32` type: `EXExtensionPointIsPublic` (or 2 for an app point without the `com.apple.private.coreservices.definesExtensionPoint` entitlement) |
+| 64 | `u32` TCC policy (see below) |
+| 68 | `u64` `EXDiscoverFromHiddenApps` |
+
+- **TCC policy (64):** 1 when `EXRequiresLegacyInfrastructure`. Otherwise it comes from `EXTCCPolicy`: `prompt-container-personality` gives 1, `prompt-host-personality` gives 2, anything else gives 0 ("deny").
+- **Binding:** `ExtensionPointID` on the identifier.
+- **One point per platform:** the Mac has `com.apple.groupactivities` twice, native and Catalyst. A plug-in's point is found by identifier and platform (`_LSPluginGetSDKDictionaryDataUnit`: platform 2 looks for 6).
+- **Declarations:** in `NSExtensionSDK` of a framework's `Info.plist`, or in an application's when it is entitled.
+
+**The stored SDK dictionary** (all 325 records of the Mac):
+- An ExtensionKit point (`EXExtensionPointConfiguration` present) has the keys of its configuration copied to the top level. Its configuration is left `{}` and `EXRequiresLegacyInfrastructure` is NO. It is stored as a plain bplist.
+- An older point gets `EXRequiresLegacyInfrastructure` YES and is compacted (`lnch`, 5.10). 18 exceptions are stored raw.
+
+### pearOS (LaunchServices/lsd, 9526a88)
+
+**Done:**
+- Plugin records for applications' `PlugIns`/`Extensions` and for ExtensionKit, with the same UUID rule.
+- ExtensionPoint records from the frameworks' `NSExtensionSDK`, registered first.
+- On the lab VM, Apple's client finds the Phone.app extension: `LSApplicationExtensionRecord` (point, containing app), `LSPlugInKitProxy` (protocol, UUID), and the `lsregister -dump` fields.
+
+**Not done:**
+- Framework plug-ins (flags 2) and library records.
+- Application-declared points.
+- The type declarations (208).
+- Localized names.
+- UUIDs of non-system plug-ins: random at each rebuild of the database.
+
+**Probe:** `probes/exrec.m`. An extension record without its ExtensionPoint made `-[LSApplicationExtensionRecord initWithBundleIdentifier:error:]` return a broken object (SIGSEGV on release).
