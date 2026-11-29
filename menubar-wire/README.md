@@ -94,8 +94,22 @@ The test program's bar on pearOS against the Mac:
 
 ## Open
 
-- **Inactive images:** not used yet.
-- **Light or dark ink:** the threshold is not measured. The Mac's window server uses the average colour under the bar (`Payload::average_color`).
+- **Inactive images (done 2026-11-29).** The Mac uses them after `SLSResignActiveAppearanceWhileActive`, MIG 30549 (`__XResignActiveAppearanceWhileActive`, disassembled).
+  - Only the foreground connection may ask; any other gets 1010.
+  - The window server keeps that connection and shows its inactive images.
+  - It forgets the connection when another application comes to the front, or when a status item is clicked (`PKGWindowClearForcedInactiveMenuBarIfNeeded`, called from `PKGRetargetEventForStatusItems`).
+  - On several displays the bar of a display without the active menu bar is inactive too (`PKGSetDisplayContainingActiveMenuBar`). pearOS has one display.
+- **Light or dark ink (measured 2026-11-29, Mac VM, dark appearance).** The desktop picture was a uniform grey of luma v; the bar was captured with `screencapture` (`gray.sh`).
+
+  | v | ink | bar background |
+  |---|---|---|
+  | 60..110 | light | v |
+  | 120 / 150 / 170 / 190 / 193 | light | 112 / 121 / 129 / 139 / 142 |
+  | 195 / 200 / 220 / 240 | dark | 207 / 211 / 224 / 241 |
+
+  - The switch is between 193 and 195. Under light ink the bar darkens a bright picture; under dark ink it lightens it.
+  - `sls_menubar.c` uses these tables and interpolates between them.
+  - Not measured: the light appearance, and pictures that are not uniform. The average of the area under the bar decides, as `Payload::average_color` does.
 - **Highlight look:** the capsule is a flat approximation of the Mac's glass. Its edge and rim are not modelled.
 - **Our own AppKit:** `AppKit/back-wsd` still draws a level-20 bar of its own. It should hand its bar over the same way.
 - **Workloop crash:** fixed. The SIGILL in `_dispatch_kq_poll` during the order-in animation came from the darwinator workqueue: with every pool thread busy, events stayed unread. darwinator 72a0042 keeps one parked thread.
