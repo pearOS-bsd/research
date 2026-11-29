@@ -69,7 +69,7 @@ All of them build on the Mac. `sync-lab.sh` runs on the laptop.
 | `catrace.c` | dylib: logs the CA commit messages (id, descriptors, context, send result) |
 | `mbwin.m` | prints the `CGWindowList` entry of a window id and saves its image |
 | `click.c`, `evtap.c` | post a click; log the window and pid a click goes to |
-| `mbapp.m` | a plain AppKit program with TextEdit's menus. On pearOS, run it with `-NSAutomaticWindowAnimationsEnabled NO`, because the order-in animation still hits a darwinator workloop bug |
+| `mbapp.m` | a plain AppKit program with TextEdit's menus (window animations work on pearOS since darwinator 72a0042) |
 | `sync-lab.sh` | copies SkyLight, WindowServer and Metal to the lab VM and rebuilds WindowServer |
 
 ## Clicks and the highlight of an open menu
@@ -98,4 +98,4 @@ The test program's bar on pearOS against the Mac:
 - **Light or dark ink:** the threshold is not measured. The Mac's window server uses the average colour under the bar (`Payload::average_color`).
 - **Highlight look:** the capsule is a flat approximation of the Mac's glass. Its edge and rim are not modelled.
 - **Our own AppKit:** `AppKit/back-wsd` still draws a level-20 bar of its own. It should hand its bar over the same way.
-- **Workloop crash:** darwinator workloop delivery fails during AppKit's window animation (SIGILL in `_dispatch_kq_poll`, rax 0x18). Run the test program with `-NSAutomaticWindowAnimationsEnabled NO`.
+- **Workloop crash:** fixed. The SIGILL in `_dispatch_kq_poll` during the order-in animation came from the darwinator workqueue: with every pool thread busy, events stayed unread. darwinator 72a0042 keeps one parked thread.
