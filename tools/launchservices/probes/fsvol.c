@@ -2,8 +2,13 @@
  * CarbonCore's FileIDTree on pearOS with a Mac.  Build on a Mac: clang -Wno-deprecated-declarations -o fsvol fsvol.c -framework CoreServices */
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
+#include <stdlib.h>
+extern void *os_log_set_hook(unsigned char level, void (^hook)(unsigned char type, void *msg));
+extern char *os_log_copy_message_string(void *msg);
 int main(int argc, char **argv)
 {
+	if (getenv("FSVOL_OSLOG")) os_log_set_hook(2, ^(unsigned char t, void *m) { char *x = os_log_copy_message_string(m); if (x) { fprintf(stderr, "oslog[%u]: %s\n", t, x); free(x); } });
+	if (getenv("FSVOL_PATH_FIRST")) { FSRef r; OSStatus st = FSPathMakeRef((const UInt8 *)"/", &r, NULL); printf("warm-up FSPathMakeRef / %d\n", (int)st); }
 	for (ItemCount i = 1; i < 20; i++) {
 		FSVolumeRefNum v = 0; FSVolumeInfo info; HFSUniStr255 name; FSRef root;
 		OSErr e = FSGetVolumeInfo(kFSInvalidVolumeRefNum, i, &v, kFSVolInfoGettableInfo, &info, &name, &root);
