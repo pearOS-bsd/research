@@ -110,6 +110,6 @@ The test program's bar on pearOS against the Mac:
   - The switch is between 193 and 195. Under light ink the bar darkens a bright picture; under dark ink it lightens it.
   - `sls_menubar.c` uses these tables and interpolates between them.
   - Not measured: the light appearance, and pictures that are not uniform. The average of the area under the bar decides, as `Payload::average_color` does.
-- **Highlight look:** the capsule is a flat approximation of the Mac's glass. Its edge and rim are not modelled.
+- **Highlight look (measured 2026-11-29):** white with an alpha of 0.133 at the top and 0.098 at the bottom over the bar. With Finder's File menu open over a grey picture it adds +19 at row 4 and +14 at row 25 to a bar of 112. Rows 3..26, radius 12, a one-pixel anti-aliased edge, no rim (`cap.sh`).
 - **Our own AppKit:** `AppKit/back-wsd` still draws a level-20 bar of its own. It should hand its bar over the same way.
 - **Workloop crash:** fixed. The SIGILL in `_dispatch_kq_poll` during the order-in animation came from the darwinator workqueue: with every pool thread busy, events stayed unread. darwinator 72a0042 keeps one parked thread.
