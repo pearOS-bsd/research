@@ -636,3 +636,63 @@ Tools in `research/tools/launchservices/probes`:
 | `fstrace.c` | traces file syscalls |
 | `machlog.c` | traces Mach messages |
 | `vid.m`, `vid1.m` | print URL volume keys |
+
+## 12. Seeding a new database (`LSDatabaseBuilder`, decompiled from LaunchServices 26.7.2)
+
+`-[LSDatabaseBuilder createAndSeedLocalDatabase:]` runs when the store is new or not seeded. It does the following, in this order:
+
+1. Posts `com.apple.LaunchServices.DatabaseSeedingStart` (distributed). Then `_LSDatabaseSessionSetSeedingInProgress(1)` and `setSeeded:NO`.
+2. Registers every extension that `EXEnumerator` lists (`_LSRegisterPluginURL`). These are the 241 `/System/Library/ExtensionKit` entries of the Mac's dump.
+3. Saves the system content database (`_LSDatabaseSaveSystemContentDatabase`).
+4. Runs the rest asynchronously, in this order. The log line is in quotes:
+   1. "register libraries": `_LSRegisterLibraryBundle(…, 1)` for `com.apple.system-library`, `com.apple.local-library`, `com.apple.network-library`, `com.apple.user-library` and `com.apple.apple-internal-library`.
+   2. "register apps": `findAndRegisterApplicationBundles:`.
+   3. "scan OSModule content".
+   4. "set seeding complete".
+   5. "sync with MI".
+   6. "register remote placeholders".
+   7. "register network volumes".
+   8. "register spotlight contents".
+   9. "gc and save".
+   10. "set package extensions".
+
+**`findAndRegisterApplicationBundles:`**
+1. Builds an ordered set of paths:
+   - `addPathsForDomain:` for domain 8 (system), then 2 (local);
+   - then `/System/Applications`, `/System/Cryptexes/App/System/Applications` and `/System/Cryptexes/App/System/Library/CoreServices`;
+   - then domains 1 (user), 0x40 and 0x1000.
+2. Scans each path with `ApplyScanPath`.
+
+**`searchPathsForDomain:`** enumerates `kDirectories` with `sysdir_start_search_path_enumeration_private`. The table has 6 entries `{directory, subpath}`:
+
+| directory | subpath |
+|---|---|
+| 10 (CoreServices) | — |
+| 1 (Applications) | — |
+| 3 (Developer applications) | — |
+| 5 (Library) | `ScriptingAdditions` |
+| 5 (Library) | `Services` |
+| 5 (Library) | `Input Methods` |
+
+Rules:
+- Directories 3 and 10 are used only for domains 2 and 8.
+- `Library/Services` is skipped for the other domains.
+- The user domain's paths have their tilde expanded.
+- `addPathsForDomain:` keeps a path only if it exists, except in the network domain (4).
+
+The Mac's sysdir paths come from `probes/sysdirs.m`:
+
+| domain | paths |
+|---|---|
+| 8 (system) | `/System/Library/CoreServices`, `/System/Applications`, `/Developer/Applications`, `/System/Library` (each also under `/System/Cryptexes/App`, except Developer) |
+| 2 (local) | `/Applications`, `/Developer/Applications`, `/Library` |
+| 1 (user) | `~/Applications`, `~/Library` |
+
+**`ApplyScanPath` / `ScanURL`:** each path is visited once (an `unordered_set`).
+- `_LSRegisterBundleURL(url, flags | 0x29)` is tried first.
+- On success, the bundle is not entered.
+- On failure, the path is entered (`CFURLEnumerate`, recursive) unless one of two URL resource keys says not to. The decompile shows that the first key, when true, stops the descent; this is very likely the package key. The second key's meaning is not decoded. Nested entries go through the same test, and `CFURLEnumeratorSkipDescendents` is called for those not entered.
+
+**pearOS (LaunchServices/lsd, `LSDSeedApplications`):**
+- Done: the same paths in the same order, and the same descent. A package with an extension, and a symbolic link, are not entered.
+- Not done: only applications are written, because our writer has no plug-in, extension or library records yet. Plug-ins and extensions are 561 records on the Mac and libraries are the 241 frameworks, so the Mac's 999 paths are mostly these. Also not done: the OSModule, MobileInstallation, placeholder, network and Spotlight steps.
