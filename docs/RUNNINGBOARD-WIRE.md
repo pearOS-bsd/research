@@ -31,5 +31,17 @@ _handle = RBSProcessHandle{_codedHandle{
 * pearOS sends the same refusal for now.
 * Real ControlCenter has the entitlement. Its FrontBoard workspace assertions ("FBWorkspace (BG-Active[40])", "com.apple.frontboard.after-life.interrupted") log failures on pearOS. They have not been seen to block anything.
 
+## executeLaunchRequest:error:
+* Request: `rbs_argument_0 = RBSLaunchRequest{_context: RBSLaunchContext{_identity, _explanation "FBProcess", _requiredExistingProcess: RBSProcessIdentifier{_pid}, _managedEndpointLaunchIdentifiers ["com.apple.frontboard.workspace-service"], ...}}`.
+* FrontBoard sends it for the process of a client scene. The process exists already.
+* Reply keys, as `-[RBSConnection executeLaunchRequest:]` reads them (disassembled):
+  * `return-value`: the RBSProcessHandle;
+  * `assertion-identifier`: only when the request had attributes;
+  * `managed-endpoint-by-launch-identifier`: the managed endpoints.
+* pearOS gives the handle of the existing process. Starting processes is launchd's job.
+
+## saveEndowment:withError:
+* `return-value` is read as an NSNumber (`boolValue`). pearOS answers `true`.
+
 ## Not served yet
-The launch request (`RBSLaunchRequest`, which FrontBoard sends for a client process), death monitoring, and the state monitors. Unknown selectors are logged with the full request (`/var/log/runningboardd.log`).
+Death monitoring and the state monitors. Unknown selectors are logged with the full request (`/var/log/runningboardd.log`).
