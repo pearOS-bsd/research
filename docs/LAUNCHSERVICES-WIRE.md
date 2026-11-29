@@ -774,7 +774,9 @@ The Mac's sysdir paths come from `probes/sysdirs.m`:
 - Framework plug-ins (flags 2) and library records.
 - Application-declared points.
 - The type declarations (208).
-- Localized names.
-- UUIDs of non-system plug-ins: random at each rebuild of the database.
+
+**Done since (2026-11-29):**
+- Localized names: LocalizedString units at 116 (localizedDisplayName) and 108 (localizedShortDisplayName). They come from `InfoPlist.loctable` or `<lang>.lproj/InfoPlist.strings`. Checked with `probes`-style `lsname`: Phone.app gives fr Téléphone, de Telefon, ja 電話, as on the Mac.
+- Non-system plug-in UUIDs: still random, but kept across rebuilds in `<store>.pluginuuids`, because the Mac's database survives restarts.
 
 **Probe:** `probes/exrec.m`. An extension record without its ExtensionPoint made `-[LSApplicationExtensionRecord initWithBundleIdentifier:error:]` return a broken object (SIGSEGV on release).
