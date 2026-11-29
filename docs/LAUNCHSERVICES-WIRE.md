@@ -579,3 +579,60 @@ env DYLD_INSERT_LIBRARIES=redirect.dylib IS_REDIRECT=com.apple.lsd.mapdb=com.pea
 env DYLD_INSERT_LIBRARIES=redirect.dylib IS_REDIRECT=com.apple.lsd.mapdb=com.pearos.t.lsf ./gen ~/lsq/Calc.app 128 out.png   # icon from the record
 log show --last 1m --info --debug --predicate 'process == "q"'                         # "Building database from scratch in this client!" = store rejected
 ```
+
+## 11. coreservicesd: the FileIDTree "universe" (volume ids)
+
+LaunchServices keys a bundle by the volume of its path (`_NSURLVolumeIDKey`). CarbonCore (in the dyld cache) does not compute it alone: it reads it from a memory region that `coreservicesd` shares with every client. Without that region, `lsregister -f` fails with -50 in `_LSIsNodeTranslocatedMountPoint`.
+
+### The connection (MIG, observed with `probes/machlog.c` on the Mac and on pearOS)
+
+| id | name (CarbonCore server) | request | reply |
+|---|---|---|---|
+| 10050 | `_scserver_ServerCheckinWithResult_rpc` | no arguments | a port (the session) at 0x1c, result at 0x30 |
+| 10019 | `_scsserver_FindService` | the name `"FileIDTreeStorage"` at 0x24 | result 0 |
+| 10054 | `_scserver_SCSessionUniverseInitializeConnectionWithResult_rpc` | a **task identity token** of the client (`task_create_identity_token`), uid, flags 7 | the client address of the universe (Mac `0x10bafa000`, pearOS `0x200000000`), 1 |
+| 10052 | `_scserver_SCSessionUniverseMapSharedSegmentWithResult_rpc` | uid, `0x20000000` | 1 |
+
+The server turns the token into the client's task port (`task_identity_token_get_task_port`), makes memory entries of its universe (`mach_make_memory_entry`) and maps them into the client (`mach_vm_map` on the client's task): a 0x1000 header (`ZTUM` marks), a 0x80000 table of per-client slots (0x800 each), and the segment with the volume records (`/dev/disk…s4s1`, `apfs`, the volume UUID). A client that cannot connect calls `_CARBONCORE__ABORTING_BECAUSE_CORESERVICESD_RETURNED_AN_ERROR` (SIGILL).
+
+### How coreservicesd fills the volume records (decompiled)
+
+- `_FSNodeServer_SyncSystemUniverseInternal`: `getmntinfo_r_np`. It drops mounts with the same mount point, then skips `autofs` (unless asked), `volfs`, `fdesc` and `devfs`. On a paired boot volume (`IsPairedBootVolume`: `VOL_CAP_FMT_VOL_GROUPS` in the capabilities of "/"), the data volume (`GetFakelinkDataVolumeMountPoint`, `/System/Volumes/Data`) is not a record of its own. Each other mount goes to `_FSNode_VolumeMounted`.
+- `_FSNode_VolumeMounted`: one entry of 0x15c bytes per volume. A volume whose UUID is known already replaces the old record.
+- `_FSNode_SetFSSharedDeviceInfo`: the record of "/" takes the device and the probes of `/System/Volumes/Data`. Its fields are:
+  - capabilities (`getattrlist` `ATTR_VOL_CAPABILITIES`) and supported attributes (`ATTR_VOL_ATTRIBUTES`);
+  - the UUID (`ATTR_VOL_UUID`);
+  - the statfs copy (`_SetSharedStatFSBuffer`);
+  - `pathconf` limits;
+  - IOKit properties of the BSD disk (`_FSNode_FillIOKitProperties`: Protocol Characteristics, the icon, IOSCSIPeripheralDeviceNub);
+  - DiskArbitration (`DADiskCopyDescription`).
+- The client finds a file's volume by `ATTR_CMN_DEVID` (the device of the file): it must equal the fsid of the data volume (0x1000009).
+
+### What pearOS needed (darwinator, 2026-11-29)
+
+| symptom | cause | fix |
+|---|---|---|
+| CarbonCore SIGILL after 10019 | no 11603 / `task_create_identity_token` | identity tokens (MIG 3457 on a task, 3458 on the token) |
+| 10054 failed | memory entry of memory never touched: no VM object yet | a lookup backs it first |
+| the client's universe empty | private anonymous memory is copy-on-write: the server's first write made a shadow object | a write lookup before the entry is made |
+| the data volume replaced | `/compat/linux/*` mounts, each probed with the root's UUID | hidden from `getfsstat` |
+| FSPathMakeRef -43 | `ATTR_CMN_DEVID` of `/System/Volumes/Data` paths was the nullfs device: the check of `darwin_from_dev` waited on `ticks - 0`, and FreeBSD's `ticks` starts near INT_MAX | first check at once |
+
+Result on the lab VM: `_NSURLVolumeIDKey` 6571367 and the UUID `FFB57133-…` equal the Mac's, `lsregister -f` registers, and `lsregister -dump` lists the bundle.
+
+Still open:
+- `FSGetVolumeInfo` by index gives -50; the Mac lists its volumes.
+- The record lacks the Mac's flag 0x4: IOKit has no Protocol Characteristics for the disk.
+- The database is not seeded at boot.
+
+Tools in `research/tools/launchservices/probes`:
+
+| tool | what it does |
+|---|---|
+| `uvdump.m` | dumps the mapped universe |
+| `fsvol.c` | lists CarbonCore's volumes, and the volume of a path |
+| `ccprobe.m` | calls FileIDTree internals by offset from `FSGetVolumeInfo` |
+| `sfs.c` | statfs and getmntinfo |
+| `fstrace.c` | traces file syscalls |
+| `machlog.c` | traces Mach messages |
+| `vid.m`, `vid1.m` | print URL volume keys |
