@@ -621,7 +621,11 @@ The server turns the token into the client's task port (`task_identity_token_get
 Result on the lab VM: `_NSURLVolumeIDKey` 6571367 and the UUID `FFB57133-…` equal the Mac's, `lsregister -f` registers, and `lsregister -dump` lists the bundle.
 
 Still open:
-- `FSGetVolumeInfo` by index gives -50; the Mac lists its volumes.
+- `FSGetVolumeInfo` by index: fixed 2026-11-29 (darwinator a19342b).
+  - It gave -50 because CarbonCore's `getattrlist` of the volume asks for `ATTR_CMN_BKUPTIME` (common 0x664aa, options 0x25), which darwinator refused.
+  - Now index 1 is "Untitled", vref -100, signature 0x4244, fsid 0x6375, as on the Mac.
+  - Index 2 is -35: the Mac lists Preboot, VM, Update and home as well, pearOS only the root.
+- `FSPathMakeRef("/System/Volumes/Data")` gives -50 ("/" works).
 - The record lacks the Mac's flag 0x4: IOKit has no Protocol Characteristics for the disk.
 - The database is not seeded at boot.
 
