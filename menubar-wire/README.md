@@ -68,17 +68,34 @@ All of them build on the Mac. `sync-lab.sh` runs on the laptop.
 | `mbtrace.m` | dylib: logs the AppKit steps, the image windows (class, visible, occlusion, `isOnActiveSpace`, layers), the spaces per mask and the CAContext options |
 | `catrace.c` | dylib: logs the CA commit messages (id, descriptors, context, send result) |
 | `mbwin.m` | prints the `CGWindowList` entry of a window id and saves its image |
+| `click.c`, `evtap.c` | post a click; log the window and pid a click goes to |
 | `mbapp.m` | a plain AppKit program with TextEdit's menus. On pearOS, run it with `-NSAutomaticWindowAnimationsEnabled NO`, because the order-in animation still hits a darwinator workloop bug |
 | `sync-lab.sh` | copies SkyLight, WindowServer and Metal to the lab VM and rebuilds WindowServer |
 
+## Clicks and the highlight of an open menu
+
+- **A click on the bar.** On the Mac it reaches the application whose bar it is with no window under the pointer: window number 0, target pid = the application (`evtap.c`, a listen-only session tap).
+- **Finding the title.** AppKit finds the title with `-[NSMenuBarImpl viewAtCurrentMouseLocation]`, that is `+[NSEvent mouseLocation]`. `SLSGetCurrentCursorLocation` (decompiled) reads two floats, x and y with the origin top left, at the start of the first `GetEventShmem` region (the event scoreboard). On pearOS that region stayed zero, so every click opened the Apple menu.
+- **While a menu is open.** AppKit sets the connection property `kSLMenuBarTrackingIsActive` to the display UUID, and clears it when the menu closes (`mbdump.c`).
+- **The highlight.** The capsule around the open title is not in AppKit's images. No other window shows it either (`CGWindowList` lists only the menu window at layer 101), so the window server draws it. Measured: from the title's cell − 5 to its end + 4 (File, cell 109..151: 104..155), rows 3..26, radius 12. It adds about +36 of light at the top and +28 at the bottom on every channel.
+- **pearOS now.** It does the same:
+  - `sls_scoreboard_set_cursor`;
+  - "Menubar" takes clicks and hands them over as window-0 events;
+  - `sls_menubar_tracking` draws the capsule under the title the pointer is over.
+
+## Result
+
+The test program's bar on pearOS against the Mac:
+
+- titles at the same pixels, row for row and column for column;
+- ink equal to the Mac screen (alpha of the image / 0.6, rms 0.15);
+- the pear in the logo cell;
+- File opens the File menu with the highlight around the title.
+
 ## Open
 
-- **Vertical offset:** the titles are drawn 2 px lower on pearOS than in the Mac image. The horizontal layout is identical: "mbapp" covers x 54..98 on both, "File" 120..139. The offset comes from the CA painter (`ca_scene.c`).
-- **Ink:** the Mac's light image has its text at alpha 0.6. On screen, the Mac shows it at alpha / 0.6, so full coverage is white. pearOS draws the text at about 228 of 255 where the Mac shows 255.
-- **Help menu:** the "Help" title is missing on pearOS. It sits in the ninth sublayer of the dark image.
-- **Inactive images, highlight, clicks:**
-  - The inactive images are not used yet.
-  - The highlight of an open menu is not handled.
-  - Clicks on the bar do not reach the application's menu tracking.
+- **Inactive images:** not used yet.
 - **Light or dark ink:** the threshold is not measured. The Mac's window server uses the average colour under the bar (`Payload::average_color`).
-- **Workloop crash:** darwinator workloop delivery fails during AppKit's window animation (SIGILL in `_dispatch_kq_poll`, rax 0x18).
+- **Highlight look:** the capsule is a flat approximation of the Mac's glass. Its edge and rim are not modelled.
+- **Our own AppKit:** `AppKit/back-wsd` still draws a level-20 bar of its own. It should hand its bar over the same way.
+- **Workloop crash:** darwinator workloop delivery fails during AppKit's window animation (SIGILL in `_dispatch_kq_poll`, rax 0x18). Run the test program with `-NSAutomaticWindowAnimationsEnabled NO`.

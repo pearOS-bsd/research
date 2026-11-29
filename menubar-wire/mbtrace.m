@@ -15,7 +15,15 @@ static void spaces(uint32_t wid)
 	for (int i = 0; i < 4; i++) { CFArrayRef sp = SLSCopySpacesForWindows(SLSMainConnectionID(), masks[i], (__bridge CFArrayRef)@[@(wid)]);
 		fprintf(stderr, "mbtrace:   spaces of %u, mask %#x: %ld\n", wid, masks[i], sp ? (long)CFArrayGetCount(sp) : -1L); if (sp) CFRelease(sp); }
 }
-static IMP o_layout, o_update, o_set, o_setlayer, o_async;
+static void tree(CALayer *l, int depth)
+{
+	if (!l || depth > 8) return;
+	id c = l.contents;
+	fprintf(stderr, "mbtrace:   %*s%s frame %s anchor %s flipped %d gravity %s contents %s scale %g opacity %g\n", depth * 2, "", object_getClassName(l), [NSStringFromRect(NSRectFromCGRect(l.frame)) UTF8String], [NSStringFromPoint(NSPointFromCGPoint(l.anchorPoint)) UTF8String], l.geometryFlipped, [l.contentsGravity UTF8String],
+		c ? [[NSString stringWithFormat: @"%s %zux%zu", object_getClassName(c), CFGetTypeID((__bridge CFTypeRef)c) == CGImageGetTypeID() ? CGImageGetWidth((__bridge CGImageRef)c) : 0, CFGetTypeID((__bridge CFTypeRef)c) == CGImageGetTypeID() ? CGImageGetHeight((__bridge CGImageRef)c) : 0] UTF8String] : "-", l.contentsScale, l.opacity);
+	for (CALayer *s in l.sublayers) tree(s, depth + 1);
+}
+static IMP o_layout, o_update, o_set, o_setlayer, o_async, o_send, o_vap, o_mloc;
 static void t_layout(id s, SEL c) { fprintf(stderr, "mbtrace: -[%s viewDidLayout]\n", object_getClassName(s)); ((void (*)(id, SEL))o_layout)(s, c); }
 static void t_update(id s, SEL c) { fprintf(stderr, "mbtrace: +[NSMenuBarPresentationInstance update] in\n"); ((void (*)(id, SEL))o_update)(s, c); fprintf(stderr, "mbtrace: update out\n"); }
 static void t_set(id s, SEL c, id a, id g)
@@ -27,6 +35,7 @@ static void t_set(id s, SEL c, id a, id g)
 		spaces((uint32_t)[d[k] integerValue]);
 		{ uint64_t tg[2] = { 0, 0 }; SLSGetWindowTags(SLSMainConnectionID(), (uint32_t)[d[k] integerValue], tg, 64); CFArrayRef sp = SLSCopySpacesForWindows(SLSMainConnectionID(), 7, (__bridge CFArrayRef)@[d[k]]);
 		  fprintf(stderr, "mbtrace:   tags %#llx spaces(7) %s\n", (unsigned long long)tg[0], [[(__bridge NSArray *)sp description] UTF8String]); if (sp) CFRelease(sp); }
+		if (getenv("MBTRACE_TREE") && [k isEqual: @"kSLMenuBarImageWindowLight"]) { static int tw; if (!tw++) { CALayer *r = [[w contentView] layer]; while (r.superlayer) r = r.superlayer; tree(r, 0); } }
 		fprintf(stderr, "mbtrace:   %s %ld: %s visible %d occlusion %lu onActiveSpace %d content layer %s sublayers %lu\n", [k UTF8String], (long)[d[k] integerValue], object_getClassName(w), [w isVisible], (unsigned long)[w occlusionState], [w isOnActiveSpace], [[root description] UTF8String], (unsigned long)[[root sublayers] count]);
 	}
 	for (NSWindow *w in [NSApp windows]) spaces((uint32_t)[w windowNumber]);
@@ -50,6 +59,14 @@ static void t_setlayer(id s, SEL c, id l)
 	}
 }
 static void t_async(id s, SEL c) { fprintf(stderr, "mbtrace: -[NSCGSWindow _createContextAsynchronously] %s\n", [[s description] UTF8String]); ((void (*)(id, SEL))o_async)(s, c); }
+static void t_send(id s, SEL c, NSEvent *e)
+{
+	if (e.type == NSEventTypeLeftMouseDown || e.type == NSEventTypeLeftMouseUp || e.type == NSEventTypeAppKitDefined || e.type == NSEventTypeSystemDefined)
+		fprintf(stderr, "mbtrace: sendEvent type %ld window %ld (%s) location %s subtype %d data1 %ld data2 %ld\n", (long)e.type, (long)e.windowNumber, e.window ? object_getClassName(e.window) : "-", [NSStringFromPoint(e.locationInWindow) UTF8String],
+			(e.type == NSEventTypeAppKitDefined || e.type == NSEventTypeSystemDefined) ? (int)e.subtype : -1, (e.type == NSEventTypeAppKitDefined || e.type == NSEventTypeSystemDefined) ? (long)e.data1 : 0, (e.type == NSEventTypeAppKitDefined || e.type == NSEventTypeSystemDefined) ? (long)e.data2 : 0);
+	((void (*)(id, SEL, id))o_send)(s, c, e);
+}
+static id t_vap(id s, SEL c, NSPoint p) { id v = ((id (*)(id, SEL, NSPoint))o_vap)(s, c, p); fprintf(stderr, "mbtrace: -[NSMenuBarImpl _viewAtPoint:%s] -> %s; +[NSEvent mouseLocation] %s\n", [NSStringFromPoint(p) UTF8String], v ? object_getClassName(v) : "nil", [NSStringFromPoint([NSEvent mouseLocation]) UTF8String]); return v; }
 static void hook(const char *cls, const char *sel, BOOL meta, IMP n, IMP *o)
 {
 	Class k = objc_getClass(cls); if (!k) { fprintf(stderr, "mbtrace: no class %s\n", cls); return; }
@@ -65,5 +82,7 @@ __attribute__((constructor)) static void init(void)
 	hook("NSCGSSpace", "setMenuBarSettings:globalSettings:", YES, (IMP)t_set, &o_set);
 	hook("CAContext", "setLayer:", NO, (IMP)t_setlayer, &o_setlayer);
 	hook("NSCGSWindow", "_createContextAsynchronously", NO, (IMP)t_async, &o_async);
+	hook("NSApplication", "sendEvent:", NO, (IMP)t_send, &o_send);
+	hook("NSMenuBarImpl", "_viewAtPoint:", NO, (IMP)t_vap, &o_vap);
 	fprintf(stderr, "mbtrace: hooked\n");
 }

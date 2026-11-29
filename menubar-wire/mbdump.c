@@ -36,9 +36,16 @@ extern int SLSTransactionCommitUsingMethod(void *t, int method);
 static int my_commit(void *t, int sync) { int r = SLSTransactionCommit(t, sync); char s[96]; snprintf(s, sizeof s, "SLSTransactionCommit %p %d -> %d", t, sync, r); out(s, NULL); return r; }
 static int my_commitm(void *t, int m) { int r = SLSTransactionCommitUsingMethod(t, m); char s[96]; snprintf(s, sizeof s, "SLSTransactionCommitUsingMethod %p %d -> %d", t, m, r); out(s, NULL); return r; }
 
+extern int SLSSetConnectionProperty(int cid, int target, CFStringRef key, CFTypeRef value);
+extern int SLSSetWindowProperty(int cid, uint32_t wid, CFStringRef key, CFTypeRef value);
+static int my_cprop(int cid, int target, CFStringRef key, CFTypeRef value) { char s[160]; snprintf(s, sizeof s, "SLSSetConnectionProperty cid %d target %d", cid, target); out(s, key); out("value", value); return SLSSetConnectionProperty(cid, target, key, value); }
+static int my_wprop(int cid, uint32_t wid, CFStringRef key, CFTypeRef value) { char s[160]; snprintf(s, sizeof s, "SLSSetWindowProperty cid %d wid %u", cid, wid); out(s, key); out("value", value); return SLSSetWindowProperty(cid, wid, key, value); }
+
 #define INTERPOSE(n, o) __attribute__((used)) static struct { const void *r, *p; } ip_##o __attribute__((section("__DATA,__interpose"))) = { (const void *)n, (const void *)o }
 INTERPOSE(my_tset, SLSTransactionSetMenuBars);
 INTERPOSE(my_set, SLSSetMenuBars);
 INTERPOSE(my_comp, SLSTransactionSetMenuBarCompanionWindow);
 INTERPOSE(my_commit, SLSTransactionCommit);
 INTERPOSE(my_commitm, SLSTransactionCommitUsingMethod);
+INTERPOSE(my_cprop, SLSSetConnectionProperty);
+INTERPOSE(my_wprop, SLSSetWindowProperty);
