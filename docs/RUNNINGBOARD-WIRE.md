@@ -28,7 +28,10 @@ _handle = RBSProcessHandle{_codedHandle{
 
 ## acquireAssertionWithDescriptor:error:
 * Refused on the Mac without `com.apple.private.runningboard.roles`: "originator doesn't have entitlement com.apple.private.runningboard.roles".
-* pearOS sends the same refusal for now.
+* **Not refused for the domain `com.apple.webkit`** (2026-12-18, Mac VM 26.7.2, an unsigned test program with `DYLD_INSERT_LIBRARIES` = `tests/webkit/calayerhost/xpclog.c`, which prints every `rbs_selector` request and its reply): a `WKWebView` in a plain program takes, for its own processes, `acquireAssertionWithDescriptor:error:` with
+  `rbs_argument_0 = RBSAssertionDescriptor{explanation: "WebProcess Foreground Assertion" | "GPUProcess Foreground Assertion" | "NetworkProcess Foreground Assertion" | "Jetsam Boost", attributes: [RBSDomainAttribute{domain: "com.apple.webkit", name: "Foreground" | "Background" | "BoostedJetsam"}], target: RBSTarget{processIdentifier: RBSProcessIdentifier{_pid}}}`.
+  The reply is `{"return-value": RBSAssertionIdentifier{clientPid: int64 (the caller), serverPid: int64 (the daemon's pid), count: int64 (177, 178, ... the daemon's running number)}}`.  Invalidation is a `void_*` call (empty reply).
+* pearOS grants the descriptors whose attributes are ALL domain `com.apple.webkit` (`d` `feat/rbs-webkit-assertions`) and sends the refusal for every other one.  Before that, WebKit's `ProcessThrottler` saw every assertion fail (`Error acquiring assertion ... roles` 72 times in one run), treated its WebContent / GPU / Networking processes as suspended, froze their layer trees, and no page was ever drawn.
 * Real ControlCenter has the entitlement. Its FrontBoard workspace assertions ("FBWorkspace (BG-Active[40])", "com.apple.frontboard.after-life.interrupted") log failures on pearOS. They have not been seen to block anything.
 
 ## executeLaunchRequest:error:
