@@ -100,7 +100,7 @@ Apple splits a directory of more than 16 entries into a tree by the top nibbles 
 | 17027 | InitVCBFields | done (volume name, root node 2, dates, signature fields) |
 | 17028-17032, 17034, 17035 | SyncVolumeInfo, SetVolumeCapabilities, SetVolumeSupportedAttributes, SetVolumeEncodingsMask, ChangeVolumeFlags, SetNodeType, SetEntryValence | done |
 | 17033 | GetByRelativePath | done (one chain per directory) |
-| 17036, 17037, 17038, 17039 | UpdateDirCache, BeginTransaction, EndTransaction, AddEnumerationCacheEntry | **not done** (caches and transactions of the Finder's file operations) |
+| 17036, 17037, 17038, 17039 | UpdateDirCache, BeginTransaction, EndTransaction, AddEnumerationCacheEntry | done (layouts and behaviour below) |
 
 Real client test (`csd-capi`, Apple's CarbonCore against our daemon in one process, CORESERVICESD_SERVICE_NAME + bootstrap_register2, 2026-12-23): `FSPathMakeRef` of "/", "/System", "/System/Library/CoreServices", "/usr/bin/true", "/tmp" and of paths that do not exist, `FSGetVolumeInfo` index 1..3 and `FSGetCatalogInfo` give the same answers as the Mac's coreservicesd on the same machine (diff of `csd-capi` output, all equal).  On the APFS-like volumes of darwinator CarbonCore takes file ids from the file system (persistent ids), so these calls reach the node entries only through 17027; the entries are checked through `csd-univ` (17033 then a walk of the chains).
 
@@ -116,3 +116,10 @@ with `strncasecmp` (flag set), `memcmp` (case-sensitive volume) or `UCCompareTex
 ### Mounts
 Apple: notify keys `com.apple.system.kernel.mount/unmount/mountupdate` and DiskArbitration, then `_FSNodeServer_SyncAllUniverses`; an unmounted volume record is unlinked from the list and
 from the device and volume-reference trees.  Ours: the kqueue filter `EVFILT_FS` (every fflags bit) wakes the request loop, which does the same.
+
+### Enumeration cache and transactions (decompiled; same answers as Apple's daemon, `csd-univ SERVICE UID PATH tx`)
+Requests (offsets from the message start): 17036 complex 0x44 {OOL name, uid 0x34, vref 0x38, directory id 0x3c, count 0x40}; 17039 complex 0x48 {OOL data, uid, vref, directory id, value 0x40,
+count 0x44}; 17037 0x4c + the two padded strings {uid 0x20, word 0x24, vref 0x28, id1 0x2c, offset 0x30, length 0x34, name1 0x38, id2, offset, length, name2, max1, max2}; 17038 0x28
+{transaction id 0x20, result 0x24}.  17036/38/39 reply 0x28 with a flag byte at 0x24.  17037 reply 0x58: two OOL paths (below the volume's root directory), transaction id 0x44, the two
+counts, "name exists" 0x50, success 0x54.  Ending with result 0 applies the rename / move / delete to the node entries of every universe the process is connected to and keeps the record;
+another result drops it.  The enumeration cache is a chain at +0x138 of the volume record of {pid, directory id, value, data, next}.
