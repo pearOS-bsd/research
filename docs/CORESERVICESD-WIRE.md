@@ -73,25 +73,36 @@ arrive as notify ports (`com.apple.system.kernel.mount`, `.unmount`, `.mountupda
 from IOKit, DiskArbitration and the first 17027: `+0x18` (the volume's root node, 0x1a), `+0x54` (volume name reference), `+0xc4` (3), `+0xcc`..`+0xdc` (creation and backup date), `+0x110` bits `0x10000004` and `+0x114` ('hdsk'),
 `+0x124`.. (signature 0x4244, 0x6375), `+0x13c` (icon strings), and the f_flags of the statfs copy (Apple's process sees `0x4480d001`: read-only + snapshot, ours `0x0480d000`).
 
-### The 42 routines: status (2026-12-23)
+**Node entries** (0x28 bytes; added 2026-12-23, `_FSNodeEntry_AddChild`, `_FSNodeEntry_FindChildByName`, `_FileIDTree_GetChildIDFromNameInternal`, `_FSNodeEntry_GetByRelativePath`): `[0]` name hash | length (`_CalculateHashValue`: length, then 4 bytes at a time
+`h = b3 + b2*0x101 + b1*0x10201 + b0*0x1030301 + h*0x4060401`, the tail `h = b + h*0x101`; names over 0x60 bytes: three 32-byte samples (start, middle, end); case-insensitive volumes hash the lower-cased ASCII), `[1]` name reference (no terminator), `[2]` / `[3]` previous /
+next entry of the directory (sorted by `[0]`), `[4]` flags (type in the low 3 bits: 2 = directory made on the way; `0x10000000` ASCII hash, `0x40000000` case-sensitive volume), `[5]` reference of the volume record, `[6]` first child (the volume record is the entry of node 1: its `+0x18` is the root
+directory, id 2), `[7]` file id, `[8]` time, `[9]` valence.  File ids: the system universe counts from the volume record's `+0xc4` (2 for the root directory, at least 0x10 below it); a user universe asks the system universe.  The node-id tree of the volume (`+0x28`) maps id -> entry.
+Apple splits a directory of more than 16 entries into a tree by the top nibbles of the hash (`_InsertEntryInChildrenTree`); ours keeps one sorted chain (CarbonCore reads both).  Not ICU: hashes and comparisons of names with non-ASCII bytes differ from Apple's.
+**Routine ids** (scanned on Apple's daemon, header-only requests: the subsystem is 17000-17039): 17020 GetCurrentFModWatchEventID (reply 0x2c, a u64 id), 17021 ResetCurrentFModWatchEventID (request 0x28), 17023 GetBootGUID (reply 0x68), 17024 InitService, 17025 GetVRefNumForDevice,
+17026 ForMountPath, 17027 InitVCBFields (name count includes the NUL), 17028 SyncVolumeInfo, 17029 SetVolumeCapabilities, 17030 SetVolumeSupportedAttributes, 17031 SetVolumeEncodingsMask, 17032 ChangeVolumeFlags, 17033 GetByRelativePath, 17034 SetNodeType, 17035 SetEntryValence,
+17036 UpdateDirCache, 17037 BeginTransaction, 17038 EndTransaction, 17039 AddEnumerationCacheEntry; 17019 and 17022 answer a header-only request with success (reply 0x24).  CSSeed (13004-13008): every routine returns KERN_FAILURE (5).
+**Volume record fields set by the first 17027**: `+0x54` volume name, `+0x18` root directory entry, `+0xc4` 3 (next file id), `+0xcc` creation + backup date, `+0x124`..`+0x12c` signature fields, flag `0x10000000`.  `statfs` flags of the root record are the root's own (`0x4480d001`, read-only + snapshot): measured on a Mac VM
+(`sf.c`: "/" `4480d001`, "/System/Volumes/Data" `04909000`) and on the lab VM (identical), so darwinator's statfs needs no change.  IOKit / DiskArbitration fields (`_FSNode_FillIOKitProperties`): interconnect `Internal` 4 / `External` 8, ejectable 3, removable 2, disk image 0x20, media type 'hdsk' at `+0x114`, the icon strings (`IOMediaIcon` -> `IOBundleResourceFile`, `CFBundleIdentifier`) at `+0x13c` / `+0x140`, `0x4000` when DiskArbitration says the media is encrypted.
+
+### The 42 routines: status (2026-12-23, second round)
 | id | routine | state |
 |---|---|---|
 | 10010 | GetSessionUID | done, same words as Apple's |
-| 10011-10018 | CreateCacheableFromFrameworkSymbol, CacheableFlushCache, CacheableGetData (+WithStringKey, +WithDomains), CacheableControl (x3) | **not done** (a per-session cache of framework data: `SCSession::findOrCreateCacheable`, `SCComponentsCacheable`); no reply, as for an unknown id |
-| 10019 | FindService | done for `FileIDTreeStorage` and `CSSeed`; the table `sSCKnownSKPlugins` of Apple's has more names (not listed) |
+| 10011, 10012 | CreateCacheableFromFrameworkSymbol, CacheableFlushCache | answers "no such cacheable" (handle 0 / -50): what Apple's `findOrCreateCacheable` returns for a factory it does not have; the factories of Apple's (`SCCacheableName`) are not decoded |
+| 10013-10018 | CacheableGetData (+WithStringKey, +WithDomains), CacheableControl (x3) | **not done** (complex replies with out-of-line data) |
+| 10019 | FindService | done for `FileIDTreeStorage` and `CSSeed`; Apple's table `sSCKnownSKPlugins` has more names (not listed) |
 | 10050 | ServerCheckin | done |
-| 10051 | ServerStatus | **not done** (out-of-line status data, `sLastData`) |
-| 10052 / 10053 / 10054 | map segment, disconnect, initialize connection | done for flags 3 and 7 (x86_64 clients); the 32-bit and byte-swapped variants of `__SCShareUniverse` are not |
-| 13004-13008 | CSSeed (debug, init, create index, increment, write) | **not done** (Apple: "CSSeed is not implemented in coreservicesd") |
-| 17020 / 17021 | Get / ResetCurrentFModWatchEventID | 17020 answers 0 (Apple: the FSEvents id of `/dev/fsevents`); 17021 not done |
-| 17022 | GetBootGUID | done (a random version-4 UUID per run, one byte per word) |
-| 17024 | InitService | done |
-| 17025 / 17026 | GetVRefNumForDevice / ForMountPath | done (system and user universes; the volume reference number is given on first use) |
-| 17027 | InitVCBFields | **not done**: needs the node entries (`_FileIDTree_GetChildIDFromNameInternal`, name hashes) |
-| 17028-17032 | SyncVolumeInfo, SetVolumeCapabilities, SetVolumeSupportedAttributes, SetVolumeEncodingsMask, ChangeVolumeFlags | **not done** |
-| 17033-17039 | GetByRelativePath, SetNodeType, SetEntryValence, UpdateDirCache, BeginTransaction, EndTransaction, AddEnumerationCacheEntry | **not done** (the node entries: `_FSNodeEntry_FindChildByName`, `AddChild`, `GetByRelativePath`, `FindByFileID`) |
+| 10051 | ServerStatus | **not done**: a root-only text/plist dump of the sessions (diagnostics) |
+| 10052 / 10053 / 10054 | map segment, disconnect, initialize connection | done for flags 3 and 7 (x86_64 clients) |
+| 13004-13008 | CSSeed | done: KERN_FAILURE after the size check, as Apple's |
+| 17020, 17021, 17023, 17019, 17022 | FModWatch id (`/dev/fsevents`), Reset, BootGUID, two header-only no-ops | done |
+| 17024-17026 | InitService, GetVRefNumForDevice, ForMountPath | done |
+| 17027 | InitVCBFields | done (volume name, root node 2, dates, signature fields) |
+| 17028-17032, 17034, 17035 | SyncVolumeInfo, SetVolumeCapabilities, SetVolumeSupportedAttributes, SetVolumeEncodingsMask, ChangeVolumeFlags, SetNodeType, SetEntryValence | done |
+| 17033 | GetByRelativePath | done (ASCII names; one chain per directory) |
+| 17036, 17037, 17038, 17039 | UpdateDirCache, BeginTransaction, EndTransaction, AddEnumerationCacheEntry | **not done** (caches and transactions of the Finder's file operations) |
 
-Real client test (`csd-capi`, Apple's CarbonCore against our daemon in one process, CORESERVICESD_SERVICE_NAME + bootstrap_register2): the connection (10050, 10019, 10054, 10052) and 17025 work; `FSPathMakeRef("/")` then needs 17027 and fails with -36 (Apple's daemon: ok, `FSGetVolumeInfo` index 1: vref -100).
+Real client test (`csd-capi`, Apple's CarbonCore against our daemon in one process, CORESERVICESD_SERVICE_NAME + bootstrap_register2, 2026-12-23): `FSPathMakeRef` of "/", "/System", "/System/Library/CoreServices", "/usr/bin/true", "/tmp" and of paths that do not exist, `FSGetVolumeInfo` index 1..3 and `FSGetCatalogInfo` give the same answers as the Mac's coreservicesd on the same machine (diff of `csd-capi` output, all equal).  On the APFS-like volumes of darwinator CarbonCore takes file ids from the file system (persistent ids), so these calls reach the node entries only through 17027; the entries are checked through `csd-univ` (17033 then a walk of the chains).
 
 ## Captured: Apple's daemon vs `d/darwin/coreservicesd` (lab VM, 2026-12-15)
 Same probe (`d/darwin/coreservicesd/csd-probe`) against both under a private launchd (names `com.pearos.t.csdA` for Apple's with `CORESERVICESD_SERVICE_NAME`, `com.pearos.t.csdO` ours): check-in (reply size 0x38, descriptor, 0x10002, flag), GetSessionUID, FindService (bogus name), Disconnect and an unknown id are identical word for word; FindService("FileIDTreeStorage") is -50 on Apple's here (its plug-in did not initialise in this environment, cause unknown) and 0 on ours (0 was seen earlier on pearOS with the full stack).
