@@ -3,11 +3,11 @@
 T=/root/ccbuild/odtest; S=/root/ccbuild/dnew-src
 kldstat -q -m darwinator || kldload /root/darwinator/darwinator.ko
 sysctl kern.darwinator.dyld=1 kern.darwinator.two_volumes=2 kern.darwinator.fast_sleep_ms=5 >/dev/null
-pkill -9 launchd; pkill -9 opendirectoryd; pkill -9 distnoted; sleep 1
+[ -r /tmp/od-lab-launchd.pid ] && kill -9 $(cat /tmp/od-lab-launchd.pid) 2>/dev/null; pkill -9 opendirectoryd; pkill -9 distnoted; sleep 1
 mkdir -p $T/jobs
 for j in $S/opendirectoryd/launchd/*.plist $S/distnoted/launchd/*.plist; do sed -e "s|/usr/libexec/pearos/opendirectoryd|$S/out/opendirectoryd/opendirectoryd|" -e "s|/usr/libexec/pearos/distnoted|$S/out/distnoted/distnoted|" -e "s/@USER@/root/g" $j > $T/jobs/${j##*/}; done
 L=/root/ccbuild/tccdtest/dout
-(cd /tmp; nohup $L/launchd/launchd $L/notifyd/notifyd $T/jobs/*.plist > /tmp/od-lab.log 2>&1 &)
+(cd /tmp; nohup $L/launchd/launchd $L/notifyd/notifyd $T/jobs/*.plist > /tmp/od-lab.log 2>&1 & echo $! >/tmp/od-lab-launchd.pid)
 sleep 3
 cd $T/probe
 echo "== odt"; timeout 60 ./odt pwuid:0 pwnam:root pwnam:nosuchuser grgid:0 grnam:wheel gl:root u2u:0 u2u:1001 g2u:0 g2u:4242 n2u:root uu2id:AAAABBBB-CCCC-DDDD-EEEE-FFFF00001092 ck:0:0 ck:0:5 u2n:0 pwent grent; echo "exit $?"
