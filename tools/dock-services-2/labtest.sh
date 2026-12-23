@@ -6,7 +6,7 @@
 O=${1:-/root/ccbuild/ds2/out}; P=${2:-/root/ccbuild/ds2probe}; S=/root/ccbuild/ds2/d/darwin; T=/root/ccbuild/ds2/jobs
 kldstat -q -m darwinator || kldload /root/darwinator/darwinator.ko
 sysctl kern.darwinator.dyld=1 kern.darwinator.two_volumes=2 kern.darwinator.fast_sleep_ms=5 >/dev/null
-pkill -9 launchd; for n in usernoted appleeventsd analyticsd filecoordinationd csnameddatad dmd useractivityd uninstalld distnoted; do pkill -9 $n; done; sleep 1
+[ -r /tmp/ds2-lab-launchd.pid ] && kill -9 $(cat /tmp/ds2-lab-launchd.pid) 2>/dev/null; for n in usernoted appleeventsd analyticsd filecoordinationd csnameddatad dmd useractivityd uninstalld distnoted; do pkill -9 $n; done; sleep 1
 rm -rf $T; mkdir -p $T
 # every program through env with its own log switch (and the test switch of its entitlement check: the probes carry no entitlement);
 # the launchd of d takes at most 8 ProgramArguments
@@ -27,7 +27,7 @@ done
 # AE.framework's check-in first asks com.apple.coreservices.launchservicesd (d's launchd keeps that name for its owner): the job of LaunchServices
 LS=${LS:-/root/ccbuild/lsout}; J=/root/ccbuild/LaunchServices/launchd/com.apple.coreservices.launchservicesd.plist
 [ -x $LS/launchservicesd ] && [ -f $J ] && sed -e "s|<string>/usr/libexec/pearos/launchservicesd</string>|<string>$LS/launchservicesd</string>|" $J > $T/${J##*/}
-(cd /tmp; nohup $O/launchd/launchd $O/notifyd/notifyd $T/*.plist > /tmp/ds2-lab.log 2>&1 &)
+(cd /tmp; nohup $O/launchd/launchd $O/notifyd/notifyd $T/*.plist > /tmp/ds2-lab.log 2>&1 & echo $! >/tmp/ds2-lab-launchd.pid)
 sleep 3
 cd $P
 echo "== appleevents check-in";    timeout 30 ./xraw -p com.apple.coreservices.appleevents command=i:100 appName=s:probe signature=i:0 needsProcessAssertions=b:0 | head -5
