@@ -88,8 +88,8 @@ Apple splits a directory of more than 16 entries into a tree by the top nibbles 
 | id | routine | state |
 |---|---|---|
 | 10010 | GetSessionUID | done, same words as Apple's |
-| 10011, 10012 | CreateCacheableFromFrameworkSymbol, CacheableFlushCache | answers "no such cacheable" (handle 0 / -50): what Apple's `findOrCreateCacheable` returns for a factory it does not have; the factories of Apple's (`SCCacheableName`) are not decoded |
-| 10013-10018 | CacheableGetData (+WithStringKey, +WithDomains), CacheableControl (x3) | **not done** (complex replies with out-of-line data) |
+| 10011, 10012 | CreateCacheableFromFrameworkSymbol, CacheableFlushCache | answers "no such cacheable" (no handle / -50); the factories Apple's daemon has are `ComponentMgr` (0), `CLVCacheable` (3) and `FSReservation` (6); the wire of 10011 is {process options, factory id, name[256]} |
+| 10013-10018 | CacheableGetData (+WithStringKey, +WithDomains), CacheableControl (x3) | done for a handle that names no cacheable (the only one ours gives): complex reply with 1 (3 for the Domains forms) empty out-of-line buffers, zero counts, status -50, as captured from Apple's |
 | 10019 | FindService | done for `FileIDTreeStorage` and `CSSeed`; Apple's table `sSCKnownSKPlugins` has more names (not listed) |
 | 10050 | ServerCheckin | done |
 | 10051 | ServerStatus | **not done**: a root-only text/plist dump of the sessions (diagnostics) |
@@ -99,7 +99,7 @@ Apple splits a directory of more than 16 entries into a tree by the top nibbles 
 | 17024-17026 | InitService, GetVRefNumForDevice, ForMountPath | done |
 | 17027 | InitVCBFields | done (volume name, root node 2, dates, signature fields) |
 | 17028-17032, 17034, 17035 | SyncVolumeInfo, SetVolumeCapabilities, SetVolumeSupportedAttributes, SetVolumeEncodingsMask, ChangeVolumeFlags, SetNodeType, SetEntryValence | done |
-| 17033 | GetByRelativePath | done (ASCII names; one chain per directory) |
+| 17033 | GetByRelativePath | done (one chain per directory) |
 | 17036, 17037, 17038, 17039 | UpdateDirCache, BeginTransaction, EndTransaction, AddEnumerationCacheEntry | **not done** (caches and transactions of the Finder's file operations) |
 
 Real client test (`csd-capi`, Apple's CarbonCore against our daemon in one process, CORESERVICESD_SERVICE_NAME + bootstrap_register2, 2026-12-23): `FSPathMakeRef` of "/", "/System", "/System/Library/CoreServices", "/usr/bin/true", "/tmp" and of paths that do not exist, `FSGetVolumeInfo` index 1..3 and `FSGetCatalogInfo` give the same answers as the Mac's coreservicesd on the same machine (diff of `csd-capi` output, all equal).  On the APFS-like volumes of darwinator CarbonCore takes file ids from the file system (persistent ids), so these calls reach the node entries only through 17027; the entries are checked through `csd-univ` (17033 then a walk of the chains).
@@ -107,3 +107,12 @@ Real client test (`csd-capi`, Apple's CarbonCore against our daemon in one proce
 ## Captured: Apple's daemon vs `d/darwin/coreservicesd` (lab VM, 2026-12-15)
 Same probe (`d/darwin/coreservicesd/csd-probe`) against both under a private launchd (names `com.pearos.t.csdA` for Apple's with `CORESERVICESD_SERVICE_NAME`, `com.pearos.t.csdO` ours): check-in (reply size 0x38, descriptor, 0x10002, flag), GetSessionUID, FindService (bogus name), Disconnect and an unknown id are identical word for word; FindService("FileIDTreeStorage") is -50 on Apple's here (its plug-in did not initialise in this environment, cause unknown) and 0 on ours (0 was seen earlier on pearOS with the full stack).
 Not measured on the Mac VM: it was held by another agent (`/tmp/macvm.lock`) and the laptop had 3 GB available.
+
+### Names with non-ASCII bytes (decompiled `_CalculateHashValue`, `_CompareNames`; checked against Apple's daemon)
+ASCII names are lower-cased by a table; a name with any other byte is converted to UTF-16 (an ill-formed sequence becomes "?" and ends it, at most 255 units), lower-cased with `u_strToLower`
+(locale: the identifier of `CFLocaleGetSystem`), converted back to UTF-8 and hashed over as many bytes as the original name has; such an entry has flag 0x10000000 clear.  Entries are compared
+with `strncasecmp` (flag set), `memcmp` (case-sensitive volume) or `UCCompareTextNoLocale(0x1000008)`.
+
+### Mounts
+Apple: notify keys `com.apple.system.kernel.mount/unmount/mountupdate` and DiskArbitration, then `_FSNodeServer_SyncAllUniverses`; an unmounted volume record is unlinked from the list and
+from the device and volume-reference trees.  Ours: the kqueue filter `EVFILT_FS` (every fflags bit) wakes the request loop, which does the same.
