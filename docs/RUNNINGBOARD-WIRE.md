@@ -46,5 +46,14 @@ _handle = RBSProcessHandle{_codedHandle{
 ## saveEndowment:withError:
 * `return-value` is read as an NSNumber (`boolValue`). pearOS answers `true`.
 
-## Not served yet
-Death monitoring and the state monitors. Unknown selectors are logged with the full request (`/var/log/runningboardd.log`).
+## The whole protocol (2026-12-24, rbcli + rbxl.dylib in d/darwin/runningboardd/test)
+Selectors on the wire (argument 0 unless said): `lookupHandleForPredicate:error:`, `lookupHandleForKey:error:` (int64 = the handle's `_data`), `lookupProcessName:error:` (int64 pid), `statesForPredicate:descriptor:error:` (predicate, RBSProcessStateDescriptor), `void_subscribeToProcessStateChangesWithConfiguration:error:`, `async_unsubscribeFromProcessStateChangesWithIdentifier:` (int64, no reply), `subscribeToProcessDeath:error:`, `acquireAssertionWithDescriptor:error:`, `async_invalidateAssertionWithIdentifier:` (no reply), `void_invalidateAssertionWithIdentifier:error:`, `assertionDescriptorsWithFlattenedAttributes:error:`, `executeTerminateRequest:identifier:error:`, `limitationsForInstance:error:`, `lastExitContextForInstance:error:`, `hostProcessForInstance:error:`, `infoPlistResultForInstance:forKeys:error:`, `isIdentityAnAngel:withError:`, `preventLaunchPredicatesWithError:`, `busyExtensionInstancesFromSet:error:`, `identifiersForStateCaptureSubsystemsWithError:`, `captureStateForSubsystem:error:`, `lookupPortForIdentifier:error:`, `void_intendToExit:withStatus:`.
+
+Daemon to client: `async_observedProcessStatesDidChange:completion:` (array of RBSProcessState), `async_processDidExit:withContext:` (identifier, RBSProcessExitContext), `async_assertionsDidInvalidate:withError:` (array of identifiers, `{bsx_index}` into the message's `bsx_archive`).
+
+* **Handle `_data`**: bit 62 must be set, else `-[RBSProcessHandle initWithRBSXPCCoder:]` leaves the handle "inert" (no instance, pid -1). Later messages refer to a sent handle as `{"&": _data}`; the client fetches it with `lookupHandleForKey:` when it no longer has it, also for a dead process.
+* **Paths** (`_bundle._path`, `_identifier`, `_executablePath`) only for a process whose executable is in a bundle.
+* **Entitlements**: `com.apple.runningboard.process-state` (handles, states, monitors, ports, names), `.terminateprocess`, `.statecapture`, `.listallassertions`; assertions need `com.apple.private.runningboard.roles`, except the domain `com.apple.webkit` when the originator or the target has `com.apple.runningboard.assertions.webkit`.
+* **Errors** are `{bsx_archive, __RBSXPCError__: {bsx_index}}`; NSKeyedUnarchiver also reads an XML archive.
+
+Not covered: extension/XPC-service replies, the effect of attributes on scheduling, the domain rules of /System/Library/RunningBoard.
