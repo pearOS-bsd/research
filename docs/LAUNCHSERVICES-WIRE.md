@@ -341,7 +341,7 @@ One Claim unit (table 12, 44 bytes = 11 u32) per entry of `CFBundleDocumentTypes
 ```
 Bindings (5.9): `UTIBinding[uti]`, `ExtensionBinding[ext]`, `OSTypeBinding[type]`, `MIMEBinding[mime]`, `URLSchemeBinding[scheme]` hold the claim unit **or 2** (a Type is or 3).  Keys: UTIs, extensions, MIME types and schemes in lower case ("PRBZ" -> `prbz`, "Public.Plain-Text" -> `public.plain-text`, "PROBEU" -> `probeu`), an extension keeps a leading dot (`.dot`), an OS type keeps its case (`PRBX`), the extension `*` is bound as `*`.
 Type records of an application's UTExportedTypeDeclarations / UTImportedTypeDeclarations: as 5.14 (Type), w5 = the declaring Bundle, w2 flags `0x11` exported, `0x01` imported (third party, untrusted); Bundle.types (504) is their array.  The Mac's store keeps one active Type per UTI.
-Not decoded / not written: Service records, HandlerPref (the user's choices), the localizations of claim names (`InfoPlist.loctable`), flags 0x2 / 0x80 / 0x800 / 0x1000 / 0x2000 (set by Apple's own Info.plists; the keys that set them were not found), `w1` of updated bundles, the `****` OS type claims of legacy wildcards.
+Not decoded / not written: Service records, the localizations of claim names (`InfoPlist.loctable`), flags 0x2 / 0x80 / 0x800 / 0x1000 / 0x2000 (set by Apple's own Info.plists; the keys that set them were not found), `w1` of updated bundles, the `****` OS type claims of legacy wildcards.
 Which claim wins for a file (default application): the client sorts the claims of the type and of the types it conforms to; on pearOS two applications that claim `png` (a browser by extension with rank Default, Preview by `public.image`, rank Default) gave the browser: the Mac's Safari declares its image types with a lower rank and Preview has `LSIsAppleDefaultForType`, so applications' Info.plists must carry Apple's ranks and keys for the same answer (apps repository).
 
 ## 6. `com.apple.coreservices.launchservicesd` (plain XPC dictionaries)
@@ -814,3 +814,11 @@ The Mac's sysdir paths come from `probes/sysdirs.m`:
 - Non-system plug-in UUIDs: still random, but kept across rebuilds in `<store>.pluginuuids`, because the Mac's database survives restarts.
 
 **Probe:** `probes/exrec.m`. An extension record without its ExtensionPoint made `-[LSApplicationExtensionRecord initWithBundleIdentifier:error:]` return a broken object (SIGSEGV on release).
+
+## HandlerPref (the user's default handlers) **[decompiled: LaunchServices 26.7.2 `LSHandlerPref::Load`, `Save`, `Add`, `SetRoleHandler`, `_LSCheckEntitlementValueForChangingDefaultHandlerCheckingDefaultApps`; verified with Apple's client against our lsd on pearOS]**
+
+File `~/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist`, array `LSHandlers` of dictionaries: `LSHandlerContentType` | `LSHandlerURLScheme` | `LSHandlerContentTag` + `LSHandlerContentTagClass`; `LSHandlerRole{None,Viewer,Editor,Shell,Importer,All}` = bundle identifier (lower case); `LSHandlerPreferredVersions` {role key: "major.minor[.patch]" or "-"}; `LSHandlerModificationDate` (integer, CFAbsoluteTime).
+
+Record (table HandlerPref, 0xec bytes): `+0` key (BindableKeyMap, shared with Claim/Type), `+4` 1, `+8` tag string, `+0xc` tag class string, `+0x10` six role strings (bit 0 None .. bit 4 Importer, then All), `+0x28` six LSVersionNumber (32 bytes each: major, minor, patch as u64), `+0xe8` date.  The unit `| 1` is bound to the tag in UTIBinding / URLSchemeBinding / ExtensionBinding / OSTypeBinding / MIMEBinding (claims use `| 2`).
+
+Setting: mask `0xffffffff` (all roles) clears the five role slots and sets All; a role mask sets those slots (a slot equal to what All already holds is not written).  URL schemes load `LSHandlerRoleAll` only.  A client may change a handler itself (`_LSDModifyProtocol setHandler:...`) only when entitled or for an unprotected scheme; a content type or a protected scheme goes to the confirmation window (CoreServicesUIAgent).
