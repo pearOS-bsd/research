@@ -102,3 +102,14 @@ Recorded with `d/darwin/tccd/test/mgmt.c` signed with `com.apple.private.tcc.man
 
 From `TCCDRequestContext::presentSynchronousPromptWithHeader:...` of tccd, macOS 26.7.2 (Ghidra, address 0x100045603): `CFUserNotificationCreate(0, 0, kCFUserNotificationNoDefaultButtonFlag, &err, dict)` with `LocalizationURL` (the TCC bundle), `AlertHeader`, `AlertMessage` (the application's purpose string), `DefaultButtonTitle` "Don't Allow", `AlternateButtonTitle` "Allow", `IconURL`, `HelpAnchor`; `response & 3` picks the authorization value, stored with auth_reason 2 (user consent). pearOS' tccd does the same through `UserNotificationCenter`. Only an application with the service's purpose string is asked. Seen in a VM: the alert for `TCCAccessRequest` and for a recording through coreaudiod, both answers stored, no second alert. Not compared with the Mac's window.
 
+
+## 10. Which prompts are not tccd's "Allow / Don't Allow" alert (observed 2026-12-24, macOS 26.7.2)
+
+From `log show --predicate 'process == "tccd"'` while ad-hoc applications called `CGRequestScreenCaptureAccess`, `AXIsProcessTrustedWithOptions(prompt)` and `AEDeterminePermissionToAutomateTarget` **[captured]**:
+
+- Accessibility: tccd answers `Service kTCCServiceAccessibility does not allow prompting; returning Unknown`; the window "... would like to control this computer using accessibility features" (Open System Settings / Deny) appears with the process `universalAccessAuthWarn` running.
+- Screen capture: tccd answers `does not allow prompting; returning denied`; no window on this VM.
+- Apple events: tccd sees `accessing` = the sender, `requesting` = `appleeventsd` (`AccessRequestIndirect`); here `Policy disallows prompt`, the sender gets -1743.
+- Trap: with `amfi_get_out_of_my_way=1` every program has `CS_PLATFORM_BINARY`, and tccd logs `CS_PLATFORM_BINARY set but not AppleSigned; prompt policy is Deny`. This VM cannot show tccd's own prompts for ad-hoc programs.
+
+Folder alerts of our tccd (Apple's sentences of `Localizable.loctable`, `REQUEST_ACCESS_SERVICE_kTCCServiceSystemPolicy*`) were tried on this VM with Apple's libTCC redirected to it.
