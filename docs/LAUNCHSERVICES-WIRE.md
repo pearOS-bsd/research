@@ -824,3 +824,12 @@ Record (table HandlerPref, 0xec bytes): `+0` key (BindableKeyMap, shared with Cl
 Setting: mask `0xffffffff` (all roles) clears the five role slots and sets All; a role mask sets those slots (a slot equal to what All already holds is not written).  URL schemes load `LSHandlerRoleAll` only.  A client may change a handler itself (`_LSDModifyProtocol setHandler:...`) only when entitled or for an unprotected scheme; a content type or a protected scheme goes to the confirmation window (CoreServicesUIAgent).
 
 Differential (2026-12-24): `test/handlers_probe.m` gives the same answers per role at every step with Apple's Launch Services (GitHub macos-15-intel runner, macOS 15.8.3; no prompt there) and with our lsd on pearOS (Apple client).  The plist written by Apple was not captured by the run.
+
+## Service records (the Services menu)  **[differential: LaunchServices test/services_probe.m on macOS 15.8.3 and against our lsd]**
+
+Table 16 (`LS_T_SERVICE`), one 44-byte record per `NSServices` entry: bundle, `_LSBundleLibraryDelegate`, `NSPortName`, `NSMessage`, `NSMenuItem.default`, `NSKeyEquivalent.default`, `NSUserData`, `NSTimeout` (-1 none), send and return BindingList (UTI and pasteboard classes), flags (1 `NSRestricted`, 2 Apple's exempt list).  The Bundle record holds the array at offset 508.  A send/return type is also a UTI only if it contains "." and is not `dyn.`.
+
+## Confirmation of a change of default handler (CoreServicesUIAgent)  **[decompiled LaunchServices 26.7.2; observed on macOS 15.8.3 and 26 CI runners]**
+
+Mach service `com.apple.coreservices.quarantine-resolver`, plain XPC.  First message of a connection `{cmd: 98}`, the reply must hold `com.apple.coreservices.uiagent.status` = 0.  Then `{cmd: 8, scheme | contenttype + rolesmask, bundleidentifier, bundleversion, waitUntilDone}`; lost connection gives -10822.
+macOS 26: http shows the web browser window (title, message, stacked "Use", "Keep"); com.adobe.pdf shows "Do you want all documents with the extension “.pdf” to open with “TextEdit”, or to keep using “Preview”?" (no message; two extensions have their own text); mailto and public.html to Safari showed no window.  Texts: `ChangeDefaultHandler.loctable` of the agent (keys `CHANGE_BROWSER_*`, `CHANGE_SCHEME_*`, `CHANGE_TYPE_HANDLER_*`).  Use on http writes `LSHandlers` for com.apple.default-app.web-browser, https, http and public.html; Keep writes nothing.
