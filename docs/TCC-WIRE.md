@@ -78,6 +78,22 @@ SQLite, `/Library/Application Support/com.apple.TCC/TCC.db` (system instance) an
 
 Order: invalid service -> `com.apple.private.tcc.allow` of the subject's code signature (2/11) -> a row of `access` for the signing identifier (client_type 0) or the path (client_type 1) -> the default of section 4 (a request that would prompt is denied: 0/5, or 0/10 with the SPI's prompt policy 1; there is no consent UI on pearOS yet). `target_token` of another process needs `com.apple.private.tcc.manager.check-by-audit-token` for the service (else the error-3 reply). Unknown functions get `{}`; every message with a reply port gets a reply. The subject is the requesting process itself (pearOS has no responsible-process tracking), so `do_not_cache` is never sent.
 
-Not done: `csreq` is not checked (a row matches by identifier or path alone), AppleEvents rows with an indirect object are not matched, no consent prompt, no writes (TCCAccessSet/Reset, the `tccutil` calls), no `clients` for TCCAccessCopyInformation, no `com.apple.tccd.events`, the self-token quirk of the system instance (section 3) is not reproduced (the own token is answered normally).
+Not done (2026-12-24, section 8 added the management calls and the `csreq` check): AppleEvents rows with an indirect object are not matched, no consent prompt, no `com.apple.tccd.events`, the self-token quirk of the system instance (section 3) is not reproduced (the own token is answered normally).
 
 Checked: Apple's libTCC on the Mac against our daemon (redirected names): the return values of TCCAccessPreflight, TCCAccessCheckAuditToken, TCCAccessRequest (block), the tcc_server SPI and the CG/AX/IOHID calls equal those of Apple's tccd for the same process as a launchd job (section 4); `tccd -check` reads the Dock's identifier and entitlements and a TCC.db row. On the FreeBSD lab VM (darwinator): our launchd starts both jobs on demand and the Mac's libTCC (from the dyld cache) gets the same answers. Reading TCC.db on pearOS fails for now: libsqlite3 gets `disk I/O error` because darwinator answers EINVAL to `fcntl` F_OFD_SETLK/F_OFD_GETLK (90-92) and F_SETCONFINED (95), which Apple's SQLite uses; tccd then answers from rules 1, 2 and 4.
+
+## 8. Management calls (2026-12-24)
+
+Recorded with `d/darwin/tccd/test/mgmt.c` signed with `com.apple.private.tcc.manager*` (Mac VM, AMFI relaxed) and `xcap.dylib`. **[captured]**
+
+| call | `function` | other keys of the request | reply |
+|---|---|---|---|
+| TCCAccessSetForBundleId / ForPath | `TCCAccessSetInternal` | `service`, `client_type` "bundle" or "path", `client`, `granted` bool, `has_prompted_for_allow` false, `modDate` int64 0, `flags` 0, `noKill` false, `bundle_url`, `target_token`, `code_requirement`, `indirect_object_*` null | `{result: true}` |
+| TCCAccessReset / ResetForBundleId / ResetForPath | `TCCAccessResetInternal` | `service` (`kTCCServiceAll`: every one), `client_type`, `client` (null: all clients), `syncAuth` int64 1, `noKill` | `{result: true}` |
+| TCCAccessCopyInformation | `TCCAccessCopyInformation` | `service` | `{clients: [ {auth_value, auth_reason, auth_version, granted, last_modified int64, has_prompted_for_allow, session_pid, session_pid_version, session_boot_UUID "UNUSED", bundle_id + bundle (file URL) or path, code_requirement data (path clients), TCC_MSG_REQUEST_AUTHORIZATION_SUBJECT_IDENTITY_DICTIONARY_KEY {TCCD_MSG_IDENTITY_TYPE_KEY 0/1, TCCD_MSG_IDENTITY_ID_KEY, TCCD_MSG_IDENTITY_VERIFIER_TYPE_KEY 0/1, ..._VERIFIER_CODE_REQUIREMENT_KEY text with NUL}, TCCD_MSG_ALLOW_STANDARD_USER_TO_SET_SYSTEM_SERVICE} ]}` |
+| TCCAccessCopyInformationForBundleId | `TCCAccessCopyInformationForBundle` (both instances) | `client_type`, `client` | `{services: [ {service, auth_value, auth_reason, auth_version, granted, last_modified, has_prompted_for_allow, TCCD_MSG_ALLOW_...} ]}` |
+
+- A caller without the entitlement, and an unknown service, get `{}`.
+- Entitlements: `com.apple.private.tcc.manager` allows all; `...manager.access.modify` set only, `...access.delete` reset only, `...access.read` information only (arrays of services, `kTCCServiceAll`).
+- Rows written for a manager: auth_value 2 or 0, auth_reason 4, auth_version 1, `indirect_object_identifier_type` 0, flags 0; `csreq` NULL for a bundle id, the designated requirement for a path. Ours writes them byte for byte the same.
+- A change posts `com.apple.tcc.access.changed` (string in tccd; not observed on the wire).
