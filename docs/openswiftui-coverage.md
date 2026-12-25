@@ -155,3 +155,16 @@ OpenRenderBox no image was produced. So nothing draws today without Apple's Rend
 * The core module is `SwiftUIKernel` internally (`-module-alias`): Apple's AppKit imports a module `SwiftUICore`.
 * Bridges to Apple's SwiftUI (Bridge and Extension targets, Xcode preview hooks) removed.
 * Mangled names written by hand in C and Swift changed their length prefix (`11` -> `7`).
+
+## Where the Compute work stopped (2026-12-25, paused)
+
+Goal: the probe running with the Compute backend, then a window with Text / Button / List-like content on the Mac VM,
+then on FreeBSD under darwinator, compared with Apple's SwiftUI (screenshots).
+
+* Tried: `SWIFTUI_OPENATTRIBUTESHIMS_COMPUTE=1 swift build --package-path tests/probe/ours -j 3` (debug, macOS VM,
+  SwiftUI `a431aa1`). Stopped on request at step 417 of 487 (compiling `SwiftUIKernel`) with no compile error up to
+  there. It was not linked or run: whether Compute fixes the crash at the first attribute is still unknown.
+* Nothing changed in `pearOS-bsd/SwiftUI`; no screenshot; no FreeBSD run. Build folders on the Mac VM were deleted.
+* Next: repeat the build (needs network for swift-algorithms, Semaphore, swift-sexp), run `Probe`, then write the
+  window program (`List` is missing, so use a `VStack` of rows).
+* Open risk: on macOS, AppKit loads Apple's SwiftUICore next to ours (duplicate Objective-C class names).
