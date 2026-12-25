@@ -15,3 +15,16 @@ What pearOS has today:
   (`reef-frameworks`).
 * SwiftUI: no own implementation yet; desktop and apps use Apple's from the Mac. Reef's binaries are an alternative under study
   (docs `development/REEF-FRAMEWORKS.md`).
+
+## Other repositories of OpenSwiftUIProject worth a look (from their descriptions only, 2026-12-25)
+
+| repository | licence | why |
+|---|---|---|
+| OpenAttributeGraph, Compute | MIT | reimplementations of AttributeGraph, the private engine SwiftUI stands on |
+| OpenRenderBox | MIT | RenderBox replacement |
+| OpenCombine | MIT | Combine framework (not SwiftUI only: apps import it) |
+| OpenObservation | MIT | Observation |
+| OpenCoreGraphics | MIT | CoreGraphics names for other platforms |
+| IPR | MIT | C++ layer-tree renderer in the style of Core Animation |
+| MaterialViewer | MIT | inspects CoreMaterial recipes: may help Liquid Glass |
+| InterfaceCoverage | none stated | their SwiftUI coverage reports |
