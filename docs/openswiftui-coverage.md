@@ -180,3 +180,11 @@ match across all 15,240 pixels. This is the reference for the Compute probe on t
 A separate `NSHostingView` smoke window built against Apple's SwiftUI showed its text, button, colour bar and
 three rows on dv26. A VNC click on the button reached its action. The VM used the image's test-session autologin
 after the GL desktop service had started.
+
+## Update 2026-12-28: containers (SwiftUI branch `feat/swiftui-nav`)
+
+`Grid`, `GridRow`, `GridItem`, `LazyVGrid`, `LazyHGrid`, `PinnedScrollableViews`, `NavigationStack`, `NavigationPath`,
+`NavigationLink`, `navigationDestination(for:)`, `navigationTitle`, `NavigationSplitView`, `TabView`, `tabItem`,
+`Table`, `TableColumn` now exist (partial: see "Containers" in the SwiftUI README).  With the Compute backend they run
+on the macOS VM and lay out like Apple's.  The percentages above were not measured again.  The Reef SwiftUI sources
+declare these types with unimplemented bodies only, so nothing was taken from them.
