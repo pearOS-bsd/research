@@ -188,3 +188,32 @@ after the GL desktop service had started.
 `Table`, `TableColumn` now exist (partial: see "Containers" in the SwiftUI README).  With the Compute backend they run
 on the macOS VM and lay out like Apple's.  The percentages above were not measured again.  The Reef SwiftUI sources
 declare these types with unimplemented bodies only, so nothing was taken from them.
+
+## Compute backend running (2026-12-28, `SwiftUI` branch `feat/swiftui-compute`)
+
+The build with `SWIFTUI_OPENATTRIBUTESHIMS_COMPUTE=1` runs.  No crash in the graph.  This replaces the "crashes creating
+its first graph attribute" line of the summary for this backend.
+
+| check | macOS 26.7.2 VM | pearOS (dv26.iso + cache7.img, darwinator, GL path) |
+|---|---|---|
+| probe: layout traces of 5 scenes | identical to Apple's | identical to Apple's |
+| probe: view sizes of 5 scenes (also the state change 28x18 to 64x24) | identical | identical |
+| probe: images (`ImageRenderer.cgImage`) | none: OpenRenderBox draws nothing | none, same reason |
+| `tests/window`: `NSHostingView` with `Text`, `Button`, three rows | draws; click reaches the action and the text updates | draws; VNC click reaches the action and the text updates |
+
+Differences seen in the window against Apple's SwiftUI on macOS: the text is pure black (Apple draws label colour, black
+at 85 %), and the button is 1 pt taller, so what follows it sits 1 pt lower.
+
+Two things were needed:
+
+* A program built against our SwiftUI on a Mac also loads the interface of Apple's `SwiftUICore` (AppKit imports it).
+  Bodies with equal mangled names are then taken from it and the compiler aborts (`DESERIALIZATION FAILURE ...
+  SILFunction type mismatch`).  The test packages turn the mandatory SIL linker off.  That is not enough for functions
+  that are inlinable in Apple's interface (`ProposedViewSize(CGSize)`, string interpolation in `Text("...")`): the test
+  sources avoid them.  This is a limit of source builds on a Mac; binaries built against Apple's SwiftUI are not
+  affected.  A real fix is still open (for example a stripped `SwiftUICore` interface for such builds).
+* The button label was empty: the content style asked for the key colour, whose replacement while drawing is not in
+  OpenRenderBox.  The text now gets the colour itself.
+
+Not verified: images, any control other than a push button, arm64, the CI run of the new job.
+
