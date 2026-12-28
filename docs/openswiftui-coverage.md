@@ -168,3 +168,15 @@ then on FreeBSD under darwinator, compared with Apple's SwiftUI (screenshots).
 * Next: repeat the build (needs network for swift-algorithms, Semaphore, swift-sexp), run `Probe`, then write the
   window program (`List` is missing, so use a `VStack` of rows).
 * Open risk: on macOS, AppKit loads Apple's SwiftUICore next to ours (duplicate Objective-C class names).
+
+## Apple reference on the existing dv26 image (2026-12-25)
+
+Built the unmodified `SwiftUI/tests/probe` reference on macOS 26.7.2 x86_64 with `swiftc -O` and ran that same
+Mach-O on a private VM booted from the existing `dv26.iso` with `cache7.img`, using the image's `wsbsd-gl` mode.
+The probe loaded Apple's SwiftUI, SwiftUICore, AttributeGraph and RenderBox in both environments.
+`SwiftUI/tools/probe-diff.py` found identical layout traces and image dimensions for all five scenes and an exact
+match across all 15,240 pixels. This is the reference for the Compute probe on that image.
+
+A separate `NSHostingView` smoke window built against Apple's SwiftUI showed its text, button, colour bar and
+three rows on dv26. A VNC click on the button reached its action. The VM used the image's test-session autologin
+after the GL desktop service had started.
