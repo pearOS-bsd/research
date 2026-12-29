@@ -841,3 +841,13 @@ Table 16 (`LS_T_SERVICE`), one 44-byte record per `NSServices` entry: bundle, `_
 
 Mach service `com.apple.coreservices.quarantine-resolver`, plain XPC.  First message of a connection `{cmd: 98}`, the reply must hold `com.apple.coreservices.uiagent.status` = 0.  Then `{cmd: 8, scheme | contenttype + rolesmask, bundleidentifier, bundleversion, waitUntilDone}`; lost connection gives -10822.
 macOS 26: http shows the web browser window (title, message, stacked "Use", "Keep"); com.adobe.pdf shows "Do you want all documents with the extension “.pdf” to open with “TextEdit”, or to keep using “Preview”?" (no message; two extensions have their own text); mailto and public.html to Safari showed no window.  Texts: `ChangeDefaultHandler.loctable` of the agent (keys `CHANGE_BROWSER_*`, `CHANGE_SCHEME_*`, `CHANGE_TYPE_HANDLER_*`).  Use on http writes `LSHandlers` for com.apple.default-app.web-browser, https, http and public.html; Keep writes nothing.
+
+## The client's lookups and launch **[decompiled: LaunchServices 26.7.2 with Zword; differential: CoreServices `LaunchServices/test/run.sh` on macOS 26.7.2]**
+
+- `BindingEvaluation::runEvaluator` adds user preferences, claims (type and tags), alternate-type claims, parent-type claims, bundles; `addAndEvaluate` sorts each batch by itself. `compareBindings` criteria, in order (the names are the framework's log strings): security (bundle flag 0x80, launch-disabled), volume (container flags 0x10, 0x1), Apple default (claim flag 1), wildcard, role (`_LSGetRoleScore`: 8 -> 5, 4 -> 4, 2 -> 3, 0x30 -> 2, else bit 0), handler rank, legacy claim (type claim before tag claim), dir class, vendor, bundle version, bundle identifier, path.
+- Claims of a parent type are skipped when that type has flag 0x200 (`addClaimsForParentUTI`).
+- Bundle flag bit 47 (in-temp-dir): never a handler. Launch-disabled bundles are still listed by `LSCopyApplicationURLsForBundleIdentifier`.
+- `launchThruRunningboard`: `RBSLaunchContext` (identity, explanation, bundle identifier, arguments, executable, environment), `RBSLaunchRequest execute:assertion:error:`. It works from an unentitled process (macOS 26.7.2).
+- Events: `_AppleEventsHintApp` of AE.framework gives a port; the event is addressed to it (`addr`/`port`), else to the pid (`kpid`).
+- A command line process's open call goes to CoreServicesUIAgent on macOS 26.7.2 (`com.apple.coreservices.quarantine-resolver`, `{cmd: 98}`, then `{cmd: 3, call: <keyed archive>}`, reply `{success, outputs}`), also in an Aqua session job.
+
