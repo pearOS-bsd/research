@@ -88,7 +88,7 @@ Apple splits a directory of more than 16 entries into a tree by the top nibbles 
 | id | routine | state |
 |---|---|---|
 | 10010 | GetSessionUID | done, same words as Apple's |
-| 10011, 10012 | CreateCacheableFromFrameworkSymbol, CacheableFlushCache | answers "no such cacheable" (no handle / -50); the factories Apple's daemon has are `ComponentMgr` (0), `CLVCacheable` (3) and `FSReservation` (6); the wire of 10011 is {process options, factory id, name[256]} |
+| 10011, 10012 | CreateCacheableFromFrameworkSymbol, CacheableFlushCache | factory 6 served (below); the others answer "no such cacheable" (no handle / -50); the factories Apple's daemon has are `ComponentMgr` (0), `CLVCacheable` (3) and `FSReservation` (6); the wire of 10011 is {process options, factory id, name[256]} |
 | 10013-10018 | CacheableGetData (+WithStringKey, +WithDomains), CacheableControl (x3) | done for a handle that names no cacheable (the only one ours gives): complex reply with 1 (3 for the Domains forms) empty out-of-line buffers, zero counts, status -50, as captured from Apple's |
 | 10019 | FindService | done for `FileIDTreeStorage` and `CSSeed`; Apple's table `sSCKnownSKPlugins` has more names (not listed) |
 | 10050 | ServerCheckin | done |
@@ -103,6 +103,23 @@ Apple splits a directory of more than 16 entries into a tree by the top nibbles 
 | 17036, 17037, 17038, 17039 | UpdateDirCache, BeginTransaction, EndTransaction, AddEnumerationCacheEntry | done (layouts and behaviour below) |
 
 Real client test (`csd-capi`, Apple's CarbonCore against our daemon in one process, CORESERVICESD_SERVICE_NAME + bootstrap_register2, 2026-12-23): `FSPathMakeRef` of "/", "/System", "/System/Library/CoreServices", "/usr/bin/true", "/tmp" and of paths that do not exist, `FSGetVolumeInfo` index 1..3 and `FSGetCatalogInfo` give the same answers as the Mac's coreservicesd on the same machine (diff of `csd-capi` output, all equal).  On the APFS-like volumes of darwinator CarbonCore takes file ids from the file system (persistent ids), so these calls reach the node entries only through 17027; the entries are checked through `csd-univ` (17033 then a walk of the chains).
+
+### FSReservation (cacheable factory 6), done 2026-12-29
+Evidence: **[decompiled]** CarbonCore 26.7.2 `FSReservationCacheable::{ProcessAcquireRequest, ProcessRelinquishRequest, CheckForExistingReservation,
+AddReservationToSet, clientDetached}`, `FSReservationAcquire`, `FSReservationRelinquish`, `__scsclient_CreateCacheableFromFrameworkSymbol`,
+`__scsclient_CacheableControl`; **[test]** `d/darwin/coreservicesd/csd-resv.c`, identical output against the Mac's daemon and ours (lab VM).
+
+* 10011: request 0x128 (process options @0x20, factory @0x24, name[256] @0x28); reply 0x28, handle @0x24 (0: no such cacheable).
+* 10016: request 0x44, one out-of-line descriptor @0x1c, handle @0x38, command @0x3c, length @0x40; reply 0x3c, one out-of-line descriptor @0x1c,
+  its length @0x34 (must equal the descriptor's), status @0x38.
+* Command 1, acquire: `PackedFSReservationInfo`, big-endian words: kind @0 (3 = a path, the only kind `FSReservationAcquire` sends; 1 and 2 carry an
+  FSRef), type @4, total length @8, path length with NUL @0xc, 0 @0x10, property list length @0x14, path @0x18.  Success: 8 bytes, the id (Apple's is
+  the server's object pointer).
+* Command 2, relinquish: the 8 bytes; -50 for another length, -51 for an unknown id.  Other commands: -4.
+* Type 1 is shared and conflicts with type 2; type 2 is exclusive and conflicts with both.  Paths compare literally.  A conflict is -47 with a binary
+  property list `{kFSReservationPidArray: [pid, ...]}`, which the client returns as a CFError (NSOSStatusErrorDomain -47).  The asking process is not
+  exempt.  A process's reservations go when it exits.
+* The client checks the type (1 or 2) and a second acquire or relinquish of the same object itself (-50).
 
 ## Captured: Apple's daemon vs `d/darwin/coreservicesd` (lab VM, 2026-12-15)
 Same probe (`d/darwin/coreservicesd/csd-probe`) against both under a private launchd (names `com.pearos.t.csdA` for Apple's with `CORESERVICESD_SERVICE_NAME`, `com.pearos.t.csdO` ours): check-in (reply size 0x38, descriptor, 0x10002, flag), GetSessionUID, FindService (bogus name), Disconnect and an unknown id are identical word for word; FindService("FileIDTreeStorage") is -50 on Apple's here (its plug-in did not initialise in this environment, cause unknown) and 0 on ours (0 was seen earlier on pearOS with the full stack).
