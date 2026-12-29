@@ -206,12 +206,11 @@ at 85 %), and the button is 1 pt taller, so what follows it sits 1 pt lower.
 
 Two things were needed:
 
-* A program built against our SwiftUI on a Mac also loads the interface of Apple's `SwiftUICore` (AppKit imports it).
-  Bodies with equal mangled names are then taken from it and the compiler aborts (`DESERIALIZATION FAILURE ...
-  SILFunction type mismatch`).  The test packages turn the mandatory SIL linker off.  That is not enough for functions
-  that are inlinable in Apple's interface (`ProposedViewSize(CGSize)`, string interpolation in `Text("...")`): the test
-  sources avoid them.  This is a limit of source builds on a Mac; binaries built against Apple's SwiftUI are not
-  affected.  A real fix is still open (for example a stripped `SwiftUICore` interface for such builds).
+* A program built against our SwiftUI on a Mac also loads the interface of Apple's `SwiftUICore` (AppKit imports it),
+  and the compiler then takes bodies of equal mangled names from it and aborts (`DESERIALIZATION FAILURE ...
+  SILFunction type mismatch`).  Fixed (SwiftUI branch `fix/swiftui-release`): the program is compiled with
+  `-module-alias SwiftUICore=SwiftUIKernel`, as `upstream/SwiftUI` does for its own targets.  It covers debug and release
+  builds and inlinable calls (`ProposedViewSize(CGSize)`, string interpolation in `Text`).
 * The button label was empty: the content style asked for the key colour, whose replacement while drawing is not in
   OpenRenderBox.  The text now gets the colour itself.
 
