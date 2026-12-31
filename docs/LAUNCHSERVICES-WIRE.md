@@ -833,6 +833,10 @@ Setting: mask `0xffffffff` (all roles) clears the five role slots and sets All; 
 
 Differential (2026-12-24): `test/handlers_probe.m` gives the same answers per role at every step with Apple's Launch Services (GitHub macos-15-intel runner, macOS 15.8.3; no prompt there) and with our lsd on pearOS (Apple client).  The plist written by Apple was not captured by the run.
 
+## How a running client learns of a new database **[decompiled 26.7.2: `_LSDatabaseNotificationCheck`, `-[_LSDefaults darwinNotificationNameForBaseName:optionalSessionKey:]`; verified on pearOS with our lsd]**
+
+A client keeps the database it got until a Darwin notification arrives (a `notify_check` token): `user.uid.<uid>.com.apple.LaunchServices.database` for a user's database, `com.apple.LaunchServices.database` for uid 0.  lsd must post it after every write; without it a long-running program keeps the old default handlers and registrations.
+
 ## Service records (the Services menu)  **[differential: LaunchServices test/services_probe.m on macOS 15.8.3 and against our lsd]**
 
 Table 16 (`LS_T_SERVICE`), one 44-byte record per `NSServices` entry: bundle, `_LSBundleLibraryDelegate`, `NSPortName`, `NSMessage`, `NSMenuItem.default`, `NSKeyEquivalent.default`, `NSUserData`, `NSTimeout` (-1 none), send and return BindingList (UTI and pasteboard classes), flags (1 `NSRestricted`, 2 Apple's exempt list).  The Bundle record holds the array at offset 508.  A send/return type is also a UTI only if it contains "." and is not `dyn.`.
