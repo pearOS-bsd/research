@@ -842,6 +842,21 @@ Table 16 (`LS_T_SERVICE`), one 44-byte record per `NSServices` entry: bundle, `_
 Mach service `com.apple.coreservices.quarantine-resolver`, plain XPC.  First message of a connection `{cmd: 98}`, the reply must hold `com.apple.coreservices.uiagent.status` = 0.  Then `{cmd: 8, scheme | contenttype + rolesmask, bundleidentifier, bundleversion, waitUntilDone}`; lost connection gives -10822.
 macOS 26: http shows the web browser window (title, message, stacked "Use", "Keep"); com.adobe.pdf shows "Do you want all documents with the extension “.pdf” to open with “TextEdit”, or to keep using “Preview”?" (no message; two extensions have their own text); mailto and public.html to Safari showed no window.  Texts: `ChangeDefaultHandler.loctable` of the agent (keys `CHANGE_BROWSER_*`, `CHANGE_SCHEME_*`, `CHANGE_TYPE_HANDLER_*`).  Use on http writes `LSHandlers` for com.apple.default-app.web-browser, https, http and public.html; Keep writes nothing.
 
+**Who gets the window** [decompiled 26.7.2, x86_64 cache].  Client: `_LSSetSchemeHandler` sends an unentitled program to the agent (`_LSPresentDefaultHandlerChangeUI`) only for the scheme `http`; other schemes go straight to lsd (which refuses `https` and `file`).  `_LSSetContentTypeHandler` sends every content type of an unentitled program to the agent.  The agent's status is the result of the call.  Server: `-[_LSDModifyClient setHandler:version:forURLScheme:completionHandler:]` returns -50 for nil arguments and asks `__LSCanModifyDefaultHandler`: scheme `file` -50; a client without `com.apple.private.launchservices.changedefaulthandlers` (true, or an array holding `*` or the name; Apple's agent has `["*"]`) -54 for `http`, `https` and content types (with the feature flag `LaunchServices/typeHandlerChangePrompt`, on in macOS 26, every content type; without it only `public.html`).  Messages hold `cmd`, `bundleidentifier`, `bundleversion`, `scheme` or `contenttype` + `rolesmask`, `waitUntilDone`.
+
+## modifydb: the other changes **[observed: `LaunchServices/test/modify_probe.m`, unentitled, against Apple's lsd on macOS 26.7.2, 2026-12-31]**
+
+| call | reply (`NSOSStatusErrorDomain`) |
+|---|---|
+| set / remove handler of `http`, `HTTPS`, a content type; removeAllHandlerPrefs of a bundle | -54 |
+| set handler of `file` | -50 |
+| set / remove handler of another scheme | ok |
+| `unregisterBundleUnit` 0 / an unknown unit | -50 / -9499 |
+| `setDatabaseIsSeeded` | ok |
+| `setPreferenceValue:forKey:forApplicationAtURL:` with a non-file URL; `...ForCallingApplication:` from a program outside a bundle | -50 |
+
+Application preferences (`PearProbeKey`, `LSArchitecturesForX86_64v2`, `LSRequiresNativeExecution`, `LSPrefersInterpreting` set on a test application) are written to `~/Library/Preferences/com.apple.LaunchServices/com.apple.LaunchServices.plist`: `{key: {bundle identifier: [bookmark data of the application, value]}}`.
+
 ## The client's lookups and launch **[decompiled: LaunchServices 26.7.2 with Zword; differential: CoreServices `LaunchServices/test/run.sh` on macOS 26.7.2]**
 
 - `BindingEvaluation::runEvaluator` adds user preferences, claims (type and tags), alternate-type claims, parent-type claims, bundles; `addAndEvaluate` sorts each batch by itself. `compareBindings` criteria, in order (the names are the framework's log strings): security (bundle flag 0x80, launch-disabled), volume (container flags 0x10, 0x1), Apple default (claim flag 1), wildcard, role (`_LSGetRoleScore`: 8 -> 5, 4 -> 4, 2 -> 3, 0x30 -> 2, else bit 0), handler rank, legacy claim (type claim before tag claim), dir class, vendor, bundle version, bundle identifier, path.
@@ -850,4 +865,3 @@ macOS 26: http shows the web browser window (title, message, stacked "Use", "Kee
 - `launchThruRunningboard`: `RBSLaunchContext` (identity, explanation, bundle identifier, arguments, executable, environment), `RBSLaunchRequest execute:assertion:error:`. It works from an unentitled process (macOS 26.7.2).
 - Events: `_AppleEventsHintApp` of AE.framework gives a port; the event is addressed to it (`addr`/`port`), else to the pid (`kpid`).
 - A command line process's open call goes to CoreServicesUIAgent on macOS 26.7.2 (`com.apple.coreservices.quarantine-resolver`, `{cmd: 98}`, then `{cmd: 3, call: <keyed archive>}`, reply `{success, outputs}`), also in an Aqua session job.
-
